@@ -1,0 +1,32 @@
+# Third-party notices
+
+## Whiskers code origins
+
+Whiskers is original code by Ali Tayarani, licensed under the [MIT License](LICENSE).
+
+The desktop web interface in `cmd/whiskers-desktop/web/` was adapted from the author's local bookmark browser UI for Wails v3.
+
+## Color palette
+
+`cmd/whiskers-desktop/web/static/style.css` uses color values from the **Catppuccin Mocha** palette (`https://catppuccin.com/palette`).
+
+- License: MIT License
+- Copyright (c) 2021 Catppuccin
+
+## Go module dependencies
+
+This repository distributes source code only. Building binaries fetches the modules listed in `go.mod` through the Go module toolchain under their upstream licenses:
+
+### Direct dependencies
+
+- `github.com/wailsapp/wails/v3` (`v3.1.0`) — MIT License, Copyright (c) 2018-Present Lea Anthony
+- `gopkg.in/yaml.v3` (`v3.0.1`) — MIT License (libyaml port, Copyright (c) 2006-2011 Kirill Simonov) and Apache License 2.0 (Copyright 2011-2016 Canonical Ltd.)
+
+### Indirect dependencies in `go.mod`
+
+- `github.com/coder/websocket` (`v1.8.14`) — ISC License, Copyright (c) 2025 Coder
+- `github.com/ebitengine/purego` (`v0.11.1`) — Apache License 2.0
+- `github.com/go-ole/go-ole` (`v1.3.0`) — MIT License, Copyright (c) 2013-2017 Yasuhiro Matsumoto
+- `github.com/godbus/dbus/v5` (`v5.2.2`) — BSD 2-Clause License, Copyright (c) 2013, Georg Reinke, Google
+- `golang.org/x/sys` (`v0.48.0`) — BSD 3-Clause License, Copyright 2009 The Go Authors
+- `golang.org/x/term` (`v0.46.0`) — BSD 3-Clause License, Copyright 2009 The Go Authors

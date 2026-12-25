@@ -1,0 +1,736 @@
+/* bm web ui — Catppuccin Mocha. desktop-first. */
+
+:root {
+  /* Catppuccin Mocha palette (https://catppuccin.com/palette) */
+  --ctp-base:      #1e1e2e;
+  --ctp-mantle:    #181825;
+  --ctp-crust:     #11111b;
+  --ctp-surface0:  #313244;
+  --ctp-surface1:  #45475a;
+  --ctp-surface2:  #585b70;
+  --ctp-overlay0:  #6c7086;
+  --ctp-overlay1:  #7f849c;
+  --ctp-overlay2:  #9399b2;
+  --ctp-subtext0:  #a6adc8;
+  --ctp-subtext1:  #bac2de;
+  --ctp-text:      #cdd6f4;
+  --ctp-blue:      #89b4fa;
+  --ctp-sapphire:  #74c7ec;
+  --ctp-sky:       #89dceb;
+  --ctp-teal:      #94e2d5;
+  --ctp-green:     #a6e3a1;
+  --ctp-yellow:    #f9e2af;
+  --ctp-peach:     #fab387;
+  --ctp-maroon:    #eba0ac;
+  --ctp-red:       #f38ba8;
+  --ctp-mauve:     #cba6f7;
+  --ctp-pink:      #f5c2e7;
+  --ctp-lavender:  #b4befe;
+
+  /* UI tokens */
+  --bg:         var(--ctp-base);
+  --panel:      var(--ctp-mantle);
+  --border:     var(--ctp-surface0);
+  --fg:         var(--ctp-text);
+  --muted:      var(--ctp-subtext0);
+  --accent:     var(--ctp-mauve);
+  --accent-bg:  rgba(203, 166, 247, 0.12);   /* mauve at 12% */
+  --chip-bg:    var(--ctp-surface0);
+  --chip-fg:    var(--ctp-subtext1);
+  --broken:     var(--ctp-red);
+  --row-hover:  var(--ctp-surface1);
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; padding: 0; height: 100%; }
+
+body {
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+  color-scheme: dark;
+}
+
+/* Subtle scrollbars in the Catppuccin palette (webkit + firefox) */
+* { scrollbar-color: var(--ctp-surface1) transparent; scrollbar-width: thin; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--ctp-surface1); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: var(--ctp-surface2); }
+::-webkit-scrollbar-track { background: transparent; }
+
+.app {
+  display: grid;
+  grid-template-columns: var(--sidebar-w, 280px) 1fr;
+  height: 100vh;
+  overflow: hidden;
+  transition: grid-template-columns 0.18s ease;
+}
+
+.app.sidebar-collapsed {
+  grid-template-columns: 0 1fr;
+}
+
+.app.sidebar-collapsed .sidebar {
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* Floating sidebar toggle — always visible, regardless of state */
+#sidebar-toggle {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 16px/1 inherit;
+  color: var(--ctp-subtext0);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+#sidebar-toggle:hover {
+  background: var(--ctp-surface0);
+  color: var(--ctp-text);
+  border-color: var(--ctp-surface1);
+}
+
+/* When sidebar is collapsed, the brand "bm" letters need room — offset the button slightly */
+.app:not(.sidebar-collapsed) #sidebar-toggle {
+  color: var(--ctp-overlay0);   /* lower-contrast while sidebar is visible */
+}
+
+/* --- sidebar --- */
+
+.sidebar {
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 10px 46px;   /* leave room for the floating ≡ toggle */
+  border-bottom: 1px solid var(--border);
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+#refresh {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+#refresh:hover { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+
+#search {
+  margin: 10px 12px;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--ctp-surface0);
+}
+
+#search::placeholder { color: var(--ctp-overlay0); }
+
+#search:focus { outline: 2px solid var(--accent); outline-offset: -2px; border-color: var(--accent); background: var(--ctp-surface1); }
+
+.totals {
+  padding: 4px 14px 10px;
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.totals span { white-space: nowrap; }
+
+/* Sort toggle — applies to every level of the collection tree. */
+.sort-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 14px 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.sort-toggle .sort-label {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.sort-toggle button {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  padding: 1px 7px;
+  font: inherit;
+  font-size: 11px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: color 0.1s, background 0.1s, border-color 0.1s;
+}
+
+.sort-toggle button:hover { color: var(--fg); }
+
+.sort-toggle button.active {
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-color: var(--accent);
+}
+
+.hierarchy {
+  overflow-y: auto;
+  flex: 1;
+  padding: 4px 0 12px;
+}
+
+.hierarchy .group-label {
+  padding: 12px 16px 4px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.hierarchy a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 16px;
+  color: var(--fg);
+  text-decoration: none;
+  font-size: 13px;
+  cursor: pointer;
+  border-left: 2px solid transparent;
+}
+
+.hierarchy a:hover { background: var(--row-hover); }
+
+.hierarchy a.active {
+  background: var(--accent-bg);
+  border-left-color: var(--accent);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.hierarchy a .count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.hierarchy a.active .count { color: var(--accent); }
+
+.hierarchy a.system { color: var(--muted); }
+
+.hierarchy a.system.broken { color: var(--broken); }
+
+/* Nested collections render under their parent with a tree glyph + indent.
+ * Depth comes from a `--depth` custom property set inline on the anchor, so
+ * any level of nesting (parent/child/grandchild/...) styles consistently. */
+.hierarchy a.nested {
+  padding-left: calc(16px + var(--depth, 1) * 16px);
+  font-size: 12.5px;
+  color: var(--ctp-subtext1);
+}
+
+.hierarchy a.nested .tree-glyph {
+  display: inline-block;
+  width: 12px;
+  margin-right: 6px;
+  margin-left: -18px;
+  color: var(--ctp-overlay0);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.hierarchy a.nested.active .tree-glyph { color: var(--accent); }
+
+/* Roll-up count next to a parent with nested children. Tells the user
+ * "this parent has +N more bookmarks living one level down." */
+.hierarchy a .nested-roll {
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ctp-overlay1);
+  background: var(--ctp-surface0);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hierarchy a.active .nested-roll {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
+/* Disclosure triangle on parent collections that contain nested children.
+ * Lives inside the anchor but takes its own click via data-toggle-coll —
+ * clicking the triangle toggles expand/collapse; clicking elsewhere on the
+ * row still filters to that collection. */
+.hierarchy a.has-children .disclosure {
+  display: inline-block;
+  width: 12px;
+  margin-right: 4px;
+  margin-left: -8px;
+  color: var(--ctp-overlay0);
+  font-size: 9px;
+  line-height: 1;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 3px;
+  transition: color 0.1s, background 0.1s;
+}
+
+.hierarchy a.has-children .disclosure:hover {
+  color: var(--accent);
+  background: var(--ctp-surface0);
+}
+
+.hierarchy a.has-children.active .disclosure { color: var(--accent); }
+
+/* --- main pane --- */
+
+main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.viz-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.viz-tabs button {
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 4px 12px;
+  font: inherit;
+  color: var(--muted);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.viz-tabs button:hover { color: var(--fg); }
+
+.viz-tabs button.active {
+  background: var(--accent-bg);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.active-filters {
+  padding: 8px 18px;
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+}
+
+.active-filters .filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  border-radius: 12px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.active-filters .filter-chip:hover { background: rgba(203, 166, 247, 0.22); }
+
+.active-filters .filter-chip::after { content: "×"; opacity: 0.6; font-size: 13px; }
+
+.active-filters .danger-btn {
+  margin-left: auto;   /* push to right of the bar */
+  padding: 3px 10px;
+  background: transparent;
+  border: 1px solid var(--ctp-red);
+  color: var(--ctp-red);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.active-filters .danger-btn:hover {
+  background: var(--ctp-red);
+  color: var(--ctp-base);
+}
+
+.viz-pane {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.bookmark-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 18px 28px;
+}
+
+.bookmark-list .empty {
+  padding: 40px 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+.bm-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.bookmark-action {
+  align-self: start;
+  justify-self: end;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.bookmark-action:hover {
+  background: var(--ctp-surface0);
+}
+
+#move-status {
+  margin: 8px 0;
+}
+
+/* Trash sidebar entry */
+.hierarchy a.system.trash {
+  color: var(--ctp-overlay1);
+}
+
+/* Trash card: dimmed but still scannable */
+.bm-card.trash {
+  opacity: 0.85;
+}
+
+.bm-card.trash .bm-thumb { opacity: 0.6; }
+
+.bm-card.trash .bm-title a {
+  color: var(--ctp-subtext0);
+}
+
+.bm-card.trash .bm-title a:hover {
+  color: var(--accent);
+}
+
+.bm-meta .badge-trashed {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  background: rgba(108, 112, 134, 0.22);   /* overlay0 @ 22% */
+  color: var(--ctp-overlay2);
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.bm-thumb {
+  width: 160px;
+  height: 100px;
+  border-radius: 10px;
+  background: var(--ctp-surface0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.bm-thumb img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  background: transparent;
+}
+
+/* og:image / screenshot: fill the full tile (cover-crop) so the rich image is the thumbnail */
+.bm-thumb.rich img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* If a rich image failed and we fell back to favicon, restore the contained look */
+.bm-thumb.rich img.fallback {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+
+.bm-thumb.no-host {
+  font-size: 30px;
+  font-weight: 500;
+  color: var(--ctp-overlay0);
+}
+
+.bm-card.inbox .bm-thumb { opacity: 0.7; }
+
+.bm-card .bm-body {
+  min-width: 0;   /* allow the URL line to ellipsize/wrap */
+}
+
+.bm-card .bm-title {
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+
+.bm-card .bm-title a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.bm-card .bm-title a:hover { text-decoration: underline; }
+
+.bm-card .bm-url {
+  font-size: 11px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.bm-card .bm-blurb {
+  margin: 6px 0 6px;
+  color: var(--fg);
+}
+
+.bm-card .bm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.bm-card .bm-meta .coll {
+  font-weight: 500;
+  color: var(--fg);
+}
+
+/* On a nested-collection chip, the parent path stays in the chip but dims
+ * out so the eye lands on the leaf — `functional-prints/opengrid/` reads
+ * like a breadcrumb rather than a wall of slashes. */
+.bm-card .bm-meta .coll .coll-parent {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.bm-card .bm-meta .needs-review {
+  color: var(--ctp-peach);
+  font-weight: 500;
+}
+
+.bm-card .bm-meta .status-broken { color: var(--broken); font-weight: 500; }
+
+.bm-card.inbox {
+  opacity: 0.88;
+}
+
+.bm-card.inbox .bm-title a {
+  color: var(--muted);
+}
+
+.bm-card.inbox .bm-title a:hover {
+  color: var(--accent);
+}
+
+.bm-meta .badge-pending {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  background: rgba(250, 179, 135, 0.18);   /* peach @ 18% */
+  color: var(--ctp-peach);
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.bm-meta .imported-coll {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.hierarchy a.system.inbox {
+  color: var(--ctp-peach);
+}
+
+.tag-chip {
+  display: inline-block;
+  padding: 1px 7px;
+  background: var(--chip-bg);
+  color: var(--chip-fg);
+  border-radius: 10px;
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.tag-chip:hover { background: var(--accent-bg); color: var(--accent); }
+
+.tag-chip.selected { background: var(--accent); color: var(--ctp-base); }
+
+/* --- viz: tag cloud --- */
+
+.tag-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  line-height: 1;
+}
+
+.tag-cloud .cloud-tag {
+  cursor: pointer;
+  text-decoration: none;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.tag-cloud .cloud-tag:hover { color: var(--accent); }
+
+.tag-cloud .cloud-tag .c { font-size: 11px; color: var(--muted); margin-left: 2px; }
+
+/* --- viz: sizes --- */
+
+.size-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+
+.size-row {
+  display: grid;
+  grid-template-columns: 180px 1fr 50px;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.size-row .name { font-size: 13px; }
+.size-row:hover .name { color: var(--accent); }
+
+/* Nested rows in the Sizes viz: indent the bar column so nesting reads as
+ * structure, not as a sort artifact. Parent path in .name dims. */
+.size-row.nested {
+  grid-template-columns: 180px 1fr 50px;
+  padding-left: 18px;
+}
+.size-row.nested .name .coll-parent {
+  color: var(--muted);
+}
+.size-row .count { text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
+
+.size-row .bar {
+  height: 8px;
+  background: var(--chip-bg);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.size-row .bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+}
+
+/* --- viz: timeline --- */
+
+.timeline {
+  width: 100%;
+  height: 240px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.timeline .axis text { font-size: 10px; fill: var(--muted); }
+.timeline .axis path, .timeline .axis line { stroke: var(--border); }
+.timeline circle { fill: var(--accent); fill-opacity: 0.55; }
+.timeline circle:hover { fill-opacity: 1; }
+
+/* --- viz: hosts --- */
+
+.host-list { columns: 2; column-gap: 24px; }
+
+.host-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 0;
+  font-size: 13px;
+  break-inside: avoid;
+}
+
+.host-row .host-name { color: var(--fg); }
+.host-row .host-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* --- loading overlay --- */
+
+.loading {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 17, 27, 0.7);   /* crust @ 70% */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: var(--ctp-subtext1);
+  z-index: 1000;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.loading.show { opacity: 1; pointer-events: auto; }

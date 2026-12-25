@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>Whiskers</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <button id="sidebar-toggle" type="button" title="Toggle sidebar (S)" aria-label="Toggle sidebar">≡</button>
+  <div class="app">
+    <aside class="sidebar">
+      <header class="brand">
+        <h1>Whiskers</h1>
+        <button id="refresh" title="Reload bookmarks">↻</button>
+      </header>
+      <input id="search" type="search" placeholder="search title + blurb" autocomplete="off">
+      <div class="totals" id="totals"></div>
+      <div class="sort-toggle" id="sort-toggle" role="group" aria-label="Sort collections"></div>
+      <nav class="hierarchy" id="hierarchy" aria-label="Collections"></nav>
+    </aside>
+    <main>
+      <header class="viz-tabs" id="viz-tabs">
+        <button data-viz="list" class="active">List</button>
+        <button data-viz="tags">Tags</button>
+        <button data-viz="sizes">Sizes</button>
+        <button data-viz="timeline">Timeline</button>
+        <button data-viz="hosts">Hosts</button>
+      </header>
+      <section class="active-filters" id="active-filters"></section>
+      <p id="move-status" role="status" hidden></p>
+      <section class="viz-pane" id="viz-pane" hidden></section>
+      <section class="bookmark-list" id="bookmark-list" aria-live="polite"></section>
+    </main>
+  </div>
+  <div class="loading" id="loading">loading…</div>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+# Security and privacy
+
+Whiskers is a local macOS bookmark browser for a single-user, trusted computer. Read these boundaries before pointing it at a personal vault.
+
+## Network and local access
+
+- **Loopback only.** The companion listens only on `127.0.0.1` and rejects requests whose `Host` header does not match its listening address. This blocks DNS rebinding.
+- **Unauthenticated local reads.** `GET /bookmarks.json` does not require a token. Any local program that reaches `127.0.0.1:<port>` without an `Origin` header can read the active vault snapshot, including titles, URLs, tags, collections, and managed descriptions. Do not run Whiskers on a shared or untrusted host.
+- **Browser origin isolation.** The companion rejects any request with an `Origin` header on `/bookmarks.json`, `/v1/trash`, and `/v1/restore`. On `POST /v1/captures`, it accepts only the single configured `WHISKERS_CAPTURE_ORIGIN` (`chrome-extension://<32-char-id>`). Web pages cannot read or modify the vault.
+- **Strict desktop client.** The desktop disables environment HTTP proxies, rejects redirects, caps snapshot responses at 8 MiB, and verifies that the companion serves the exact expected vault path. Its web view uses a strict Content Security Policy (`default-src 'self'`) and loads no remote assets.
+
+## Write capabilities and tokens
+
+- **Read-only by default.** Write endpoints stay disabled until their tokens are explicitly configured.
+- **Separate 256-bit tokens.** Capture (`-capture-token-file` or `WHISKERS_CAPTURE_TOKEN`) and desktop management (`WHISKERS_DESKTOP_TOKEN`) each require 64 hexadecimal characters and must use different values. A browser capture token cannot trigger Trash or restore.
+- **Private token files.** `-capture-token-file` requires an absolute path to a non-symlink regular file with no group or other permissions (`mode & 0077 == 0`). Prefer `-capture-token-file` over environment variables for long-running services so tokens stay out of plists and process environments.
+- **Read-only Finder bundles.** Apps packaged by `scripts/package-desktop.sh` ignore `WHISKERS_DESKTOP_TOKEN`, reject command-line arguments, and contain no pairing token.
+- **Browser token storage.** The Chrome extension saves its capture token in `chrome.storage.local` (not `chrome.storage.sync`), scoped to that local browser profile. Avoid pasting tokens through synced or shared clipboards.
+- **Unpacked extension public key.** The PEM block in `scripts/build-live-extension.cjs` is an RSA public key, not a secret. It fixes the unpacked extension ID (`gbojakjodplhoeahhcjmgiedebppfegn`). Capture authorization relies on the per-user capture token, not the extension ID alone.
+
+## Vault boundaries and privacy
+
+- **Explicit vault guard.** Opening a vault requires an absolute path, an existing `_inbox/` directory, and the exact first-line marker in `AGENTS.md` (`# Bookmarks Vault — Test Fixture` for `-test-vault` or `# Bookmarks Vault — Agent Contract` for `-live-vault`).
+- **Path confinement.** Companion reads and writes run inside Go's `os.Root`. Symlinks inside the vault are skipped or rejected.
+- **Reversible moves.** Trash and restore require an exact SHA-256 file revision, refuse to overwrite an existing destination, preserve notes below `<!-- /llm-managed -->` on restore, and never permanently delete files.
+- **Single-companion lock.** Write locking covers one companion process only. Do not run multiple write-enabled companions against the same vault at the same time.
+- **Private notes and local artifacts.** Keep your vault and its Git history outside this repository. Put private notes below `<!-- /llm-managed -->`; without that marker, the reader can display the full Markdown body. Do not distribute local `.app` bundles because `Contents/Resources/*-target.json` embeds your local vault path.
+
+## Reporting a vulnerability
+
+Report security issues privately through GitHub Security Advisories (Private Vulnerability Reporting) on this repository instead of opening a public issue.
+
+Use synthetic examples only. Never attach personal bookmark files, private URLs, companion logs, or pairing tokens.

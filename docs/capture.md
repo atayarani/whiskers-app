@@ -1,0 +1,123 @@
+# Capture and optional writes
+
+Start with the [read-only demo](../README.md#try-it-without-a-personal-vault). The packaged desktop stays read-only. Only the companion writes files. Use one companion per vault. Stop the prior instance before restarting it with different settings.
+
+## Chrome capture for a personal vault
+
+These commands use the vault from the [setup instructions](../README.md#use-your-own-vault). Run them from the source checkout. Chrome capture does not require the desktop window.
+
+1. Create private state and build the unpacked extension once. Use a new directory. Keep the token file separate from the extension files.
+
+   ```sh
+   (
+     set -eu
+     umask 077
+     state="$HOME/.local/state/whiskers"
+     mkdir -p "$(dirname "$state")"
+     mkdir "$state"
+     openssl rand -hex 32 > "$state/capture-token"
+     node scripts/build-live-extension.cjs "$state/extension"
+   )
+   ```
+
+2. Open `chrome://extensions` in Chrome.
+3. Enable **Developer mode**.
+4. Select **Load unpacked** and choose only `~/.local/state/whiskers/extension`.
+5. Verify the name **Whiskers Bookmarks (Go)** and ID `gbojakjodplhoeahhcjmgiedebppfegn`.
+6. Stop the read-only companion on port `9876`.
+7. Start the capture companion. Use this command again after a restart.
+
+   ```sh
+   env -u WHISKERS_CAPTURE_TOKEN -u WHISKERS_DESKTOP_TOKEN \
+     WHISKERS_CAPTURE_ORIGIN=chrome-extension://gbojakjodplhoeahhcjmgiedebppfegn \
+     ./whiskers-companion -port 9876 -live-vault "$HOME/Whiskers Vault" \
+       -capture-token-file "$HOME/.local/state/whiskers/capture-token"
+   ```
+
+8. Open the popup and expand **Pair Go companion**.
+9. Enter the 64 hexadecimal characters from the private token file. Select **Save token**. Avoid shared clipboards and clipboard history.
+10. Select **Save this page** on an unbookmarked HTTP or HTTPS page. Expect **Saved to inbox.**
+11. Repeat the save. Expect **This URL is already in the vault.** Only one new Markdown file should exist in `_inbox/`.
+
+The generated extension uses port `9876`. The source `extension/` is the separate **test** extension on `9877`. Its unpacked ID depends on the installation path. Do not pair one with the other's token.
+
+## Optional test capture on port 9877
+
+Use the demo vault and a disposable Chrome profile. Do not run the terminal example and the test agent at the same time.
+
+### Terminal
+
+Start this companion instead of the read-only demo. Keep the shell open.
+
+```sh
+token=$(openssl rand -hex 32)
+env -u WHISKERS_CAPTURE_ORIGIN -u WHISKERS_DESKTOP_TOKEN WHISKERS_CAPTURE_TOKEN="$token" \
+  ./whiskers-companion -port 9877 -test-vault "$HOME/Whiskers Demo" &
+capture_pid=$!
+```
+
+After the companion starts, send this request twice from the same shell:
+
+```sh
+printf 'Authorization: Bearer %s\n' "$token" | curl --noproxy '*' -sS -i -H @- \
+  -H 'Content-Type: application/json' \
+  --data '{"url":"https://reading.example/demo","title":"Demo capture"}' \
+  http://127.0.0.1:9877/v1/captures
+```
+
+Expect HTTP 201 (`saved`), then HTTP 200 (`duplicate`) with the same path. Stop this companion when you finish:
+
+```sh
+kill "$capture_pid"
+unset token capture_pid
+```
+
+### Chrome and a test LaunchAgent
+
+1. Load the repository's `extension/` directory in a disposable profile.
+2. Set `extension_id` to its ID from `chrome://extensions`.
+3. Stage the test agent outside the login directory. This requires the companion binary from the README build.
+
+   ```sh
+   sh scripts/stage-test-agent.sh "$extension_id" "$HOME/Whiskers Demo"
+   state="$HOME/.local/state/whiskers-test"
+   domain="gui/$(id -u)"
+   service="$domain/local.whiskers-test-companion"
+   launchctl bootstrap "$domain" "$state/local.whiskers-test-companion.plist"
+   ```
+
+4. Pair **Whiskers Bookmarks (Test)** with the token in `$state/capture-token`.
+5. Save a synthetic example page twice to check duplicate handling.
+6. Unload the agent when you finish:
+
+   ```sh
+   launchctl bootout "$service"
+   ```
+
+The script refuses to replace existing test state. To reuse it, use the same `launchctl bootstrap` command without staging it again.
+
+## Trash and restore in the demo
+
+Stop any companion using port `9877` first. Use a new management token, not a Chrome capture token. Run both commands from one shell:
+
+```sh
+desktop_token=$(openssl rand -hex 32)
+demo="$HOME/Whiskers Demo"
+env -u WHISKERS_CAPTURE_TOKEN -u WHISKERS_CAPTURE_ORIGIN WHISKERS_DESKTOP_TOKEN="$desktop_token" \
+  ./whiskers-companion -port 9877 -test-vault "$demo" &
+companion_pid=$!
+```
+
+After the companion starts, run the desktop:
+
+```sh
+WHISKERS_DESKTOP_TOKEN="$desktop_token" ./whiskers-desktop -port 9877 -test-vault "$demo"
+kill "$companion_pid"
+unset desktop_token companion_pid
+```
+
+1. Select **Move to Trash** for the demo atlas.
+2. Select **Trash** in the sidebar.
+3. Select **Restore**. The file returns to `guides/maps/atlas.md`.
+
+Restore requires the original collection and refuses to overwrite a file. Reload after external edits. The companion has no permanent delete action. Keep any `.whiskers-move-*` recovery directory if a move fails. Check the companion log before attempting manual recovery.

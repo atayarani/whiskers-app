@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Whiskers Bookmarks (Test)",
+  "version": "1.0.0",
+  "description": "Save the current page to the Whiskers test inbox.",
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": {
+    "default_title": "Whiskers Bookmarks (Test)",
+    "default_popup": "popup.html"
+  }
+}

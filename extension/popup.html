@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Whiskers Bookmarks (Test)</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <h1>Whiskers Bookmarks (Test)</h1>
+  <button id="save" type="button">Save this page</button>
+  <details>
+    <summary>Pair test companion</summary>
+    <form id="pair">
+      <label for="token">Capture token</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" required
+             pattern="[0-9a-fA-F]{64}" maxlength="64">
+      <button type="submit">Save token</button>
+    </form>
+  </details>
+  <p id="status" role="status"></p>
+</body>
+</html>
