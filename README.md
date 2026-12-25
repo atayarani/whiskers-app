@@ -6,6 +6,10 @@ The Wails desktop reads a snapshot from a local Go companion. The Markdown files
 
 **Source only.** This repository does not include a bookmark collection, a prebuilt app, or a Chrome Web Store release. Keep your vault and its Git history outside the source checkout.
 
+## Why Whiskers?
+
+[Raindrop.io](https://raindrop.io/) inspired the app, so “My Favorite Things” felt like a natural place to find its name. In the song, raindrops on roses come just before whiskers on kittens.
+
 ## Try it without a personal vault
 
 Use macOS 27 or later, Xcode Command Line Tools, and Go 1.26 or later with cgo enabled. The desktop uses the system WebKit. The following commands run from the repository root. The Chrome build and extension tests also need Node.js 22 or later.
