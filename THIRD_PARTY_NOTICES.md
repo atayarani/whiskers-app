@@ -19,6 +19,7 @@ The source checkout does not contain binaries. The app build includes the Go too
 
 ### Direct dependencies
 
+- `github.com/atayarani/desktop-kit` (`v0.1.1`) — MIT License, Copyright (c) 2026 Ali Tayarani
 - `github.com/wailsapp/wails/v3` (`v3.1.0`) — MIT License, Copyright (c) 2018-Present Lea Anthony
 - `gopkg.in/yaml.v3` (`v3.0.1`) — MIT License (libyaml port, Copyright (c) 2006-2011 Kirill Simonov) and Apache License 2.0 (Copyright 2011-2016 Canonical Ltd.)
 

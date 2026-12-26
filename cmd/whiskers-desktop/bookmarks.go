@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	kitclient "github.com/atayarani/desktop-kit/client"
 )
 
 const maxBookmarkBytes = 8 << 20
@@ -24,14 +26,10 @@ type BookmarkView struct {
 
 func newBookmarkView(base, vault, token string) *BookmarkView {
 	return &BookmarkView{
-		client: &http.Client{
-			Timeout:       5 * time.Second,
-			Transport:     &http.Transport{}, // Do not use environment proxies.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
-		base:  base,
-		vault: vault,
-		token: token,
+		client: kitclient.NewLocal(kitclient.Timeouts{Request: 5 * time.Second}),
+		base:   base,
+		vault:  vault,
+		token:  token,
 	}
 }
 

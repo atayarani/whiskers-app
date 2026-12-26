@@ -13,14 +13,16 @@ func TestPortableReader(t *testing.T) {
 	if err := os.WriteFile(helper, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	reader := &portableReader{helper: helper}
-	if data, err := reader.read(t.Context(), ""); data != nil || err != nil {
+	view := &BookmarkView{portable: &portableReader{helper: helper}}
+	if data, err := view.List(t.Context()); data != nil || err != nil {
 		t.Fatalf("unselected vault returned %s, %v", data, err)
 	}
-	if data, err := reader.read(t.Context(), "/demo"); string(data) != snapshot || err != nil {
+	view.portable.vault = "/demo"
+	if data, err := view.List(t.Context()); string(data) != snapshot || err != nil {
 		t.Fatalf("snapshot returned %s, %v", data, err)
 	}
-	if _, err := reader.read(t.Context(), "/wrong"); err == nil {
+	view.portable.vault = "/wrong"
+	if _, err := view.List(t.Context()); err == nil {
 		t.Fatal("accepted a snapshot from the wrong vault")
 	}
 }

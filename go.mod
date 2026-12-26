@@ -3,6 +3,7 @@ module github.com/atayarani/whiskers
 go 1.26.0
 
 require (
+	github.com/atayarani/desktop-kit v0.1.1
 	github.com/wailsapp/wails/v3 v3.1.0
 	gopkg.in/yaml.v3 v3.0.1
 )
