@@ -16,6 +16,13 @@
         <button id="refresh" title="Reload bookmarks">↻</button>
       </header>
       <button id="choose-vault" type="button" hidden>Choose vault…</button>
+      <details class="appearance">
+        <summary>Appearance</summary>
+        <button id="ghostty-import" type="button" disabled>Import Ghostty theme</button>
+        <input id="ghostty-file" type="file" hidden>
+        <button id="ghostty-reset" type="button" disabled>Restore default</button>
+        <p id="ghostty-status" role="status"></p>
+      </details>
       <input id="search" type="search" placeholder="search title + blurb" autocomplete="off">
       <div class="totals" id="totals"></div>
       <div class="sort-toggle" id="sort-toggle" role="group" aria-label="Sort collections"></div>
@@ -37,5 +44,6 @@
   </div>
   <div class="loading" id="loading">loading…</div>
   <script type="module" src="/static/app.js"></script>
+  <script type="module" src="/ghostty.mjs"></script>
 </body>
 </html>

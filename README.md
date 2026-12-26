@@ -163,12 +163,18 @@ git push origin app-v0.1.0
 
 Push only the tag for the component you want to release. The Chrome manifest version is separate from the Git tag. An extension tag does not publish to the Chrome Web Store.
 
+## Import a Ghostty theme
+
+Open **Appearance** in the desktop sidebar or the Chrome extension popup. Select **Import Ghostty theme** and choose a Ghostty theme file, including one without an extension.
+
+Whiskers imports colors only. The desktop and each Chrome profile save their own theme locally. Select **Restore default** to remove the saved theme.
+
 ## Development
 
 ```sh
 go mod verify
 go test -race ./...
-node --test tests/extension.test.cjs
+node --test tests/*.test.cjs
 ```
 
 The tests use temporary data. Use synthetic examples in issues and pull requests. Do not attach personal bookmark files, private URLs, logs, or tokens.

@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'cmd/**'
+      - 'extension/ghostty.mjs'
+      - 'extension/theme_assets.go'
       - 'go.*'
       - 'scripts/build-app.sh'
       - 'scripts/build-dmg.sh'

@@ -4,13 +4,16 @@ import (
 	"embed"
 	"errors"
 	"flag"
+	"io"
 	"io/fs"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 
+	"github.com/atayarani/whiskers/extension"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -69,10 +72,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	assets := http.NewServeMux()
+	assets.HandleFunc("GET /ghostty.mjs", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = io.WriteString(w, extension.GhosttyModule)
+	})
+	assets.Handle("/", application.BundledAssetFileServer(web))
 	app := application.New(application.Options{
 		Name:     "Whiskers",
 		Services: []application.Service{application.NewService(view)},
-		Assets:   application.AssetOptions{Handler: application.BundledAssetFileServer(web)},
+		Assets:   application.AssetOptions{Handler: assets},
 		Mac:      application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 	})
 	app.Window.NewWithOptions(application.WebviewWindowOptions{

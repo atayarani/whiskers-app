@@ -2,6 +2,29 @@
   color-scheme: light dark;
 }
 
+:root[data-ghostty] {
+  color: var(--ghostty-foreground);
+  background: var(--ghostty-background);
+}
+:root[data-ghostty="light"] { color-scheme: light; }
+:root[data-ghostty="dark"] { color-scheme: dark; }
+
+:root[data-ghostty] :is(button, input:not([type="file"])) {
+  color: inherit;
+  background: color-mix(in srgb, var(--ghostty-background), var(--ghostty-foreground) 10%);
+  border: 1px solid var(--ghostty-accent);
+  border-radius: 4px;
+}
+:root[data-ghostty] #save:not(:disabled) {
+  color: var(--ghostty-accent-text);
+  background: var(--ghostty-accent);
+}
+:root[data-ghostty] :focus-visible { outline: 2px solid var(--ghostty-accent); outline-offset: 2px; }
+:root[data-ghostty] ::selection { color: var(--ghostty-selection-fg); background: var(--ghostty-selection-bg); }
+.appearance button { margin-top: 6px; }
+.appearance button:disabled { opacity: 0.6; }
+#ghostty-status { margin: 4px 0; overflow-wrap: anywhere; }
+
 body {
   display: grid;
   gap: 8px;

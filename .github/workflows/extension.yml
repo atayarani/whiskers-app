@@ -6,7 +6,7 @@ on:
     paths:
       - 'extension/**'
       - 'scripts/build-live-extension.cjs'
-      - 'tests/extension.test.cjs'
+      - 'tests/*.test.cjs'
       - 'LICENSE'
       - '.github/workflows/extension.yml'
     tags: ['extension-v*']
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
-      - run: node --test tests/extension.test.cjs
+      - run: node --test tests/*.test.cjs
       - run: |
           mkdir -p dist
           node scripts/build-live-extension.cjs dist/extension

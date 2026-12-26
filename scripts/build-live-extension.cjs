@@ -32,6 +32,7 @@ const files = {
   "popup.html": read("popup.html").replaceAll("Whiskers Bookmarks (Test)", name).replaceAll("test companion", "Go companion"),
   "popup.js": read("popup.js").replaceAll("9877", "9876").replaceAll("test companion", "Go companion"),
   "popup.css": read("popup.css"),
+  "ghostty.mjs": read("ghostty.mjs"),
   "LICENSE": readFileSync(join(source, "..", "LICENSE"), "utf8"),
 };
 mkdirSync(output);
