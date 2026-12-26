@@ -4,7 +4,7 @@ Whiskers is a macOS bookmark browser for a directory of Markdown files. Search b
 
 The Wails desktop reads a snapshot from a local Go companion. The Markdown files are the database. Whiskers does not run Git, sync your files, or require Obsidian.
 
-**Source only.** This repository does not include a bookmark collection, a prebuilt app, or a Chrome Web Store release. Keep your vault and its Git history outside the source checkout.
+The source checkout does not contain a bookmark collection or prebuilt binaries. The extension is available only as an unpacked build, not through the Chrome Web Store. Keep your vault and its Git history outside the source checkout.
 
 ## Why Whiskers?
 
@@ -107,6 +107,35 @@ sh scripts/package-desktop.sh --test "$HOME/Whiskers Demo"
 The script creates `~/Applications/Whiskers.app` or `~/Applications/Whiskers Test.app`. It refuses to overwrite either bundle. The ad-hoc signature is for local use. The bundle contains an absolute vault path, not a pairing token. Do not publish it.
 
 See [Capture and optional writes](docs/capture.md) for Chrome pairing, terminal capture, Trash, restore, and the test LaunchAgent. Building the app alone does not install a login service.
+
+## Build the app and the Chrome extension
+
+The app and extension have separate builds. Run these commands from the source checkout.
+
+```sh
+mkdir -p dist
+sh scripts/build-app.sh dist/app
+node scripts/build-live-extension.cjs dist/extension
+```
+
+- **App:** Build on macOS with Go and Xcode Command Line Tools. The build creates two binaries for the host architecture and includes license notices. Use them in place of the binaries in the demo commands. The build does not include a vault path or a Finder bundle.
+- **Chrome extension:** Build with Node.js 22 or later. Load `dist/extension` as an unpacked extension. Follow the [capture guide](docs/capture.md) to pair it. The build does not create a token.
+- Both builds require a new output directory. To rebuild, use a different output directory or remove the old build first.
+
+### GitHub Actions and versions
+
+The **App** and **Chrome extension** workflows run separately on pushes to `main` and on version tags such as `v0.1.0`. Start either workflow manually from the **Actions** tab.
+
+Download each build from its workflow run. For the app, extract the downloaded ZIP, then extract `whiskers-app.tar.gz` to keep the executable permissions. For Chrome, extract the ZIP and load the directory that contains `manifest.json`.
+
+Use `main` for development. When you want to mark a version, tag a tested commit on `main` and push only that tag:
+
+```sh
+git tag -a v0.1.0 -m "Whiskers v0.1.0"
+git push origin v0.1.0
+```
+
+A tag runs both builds but does not create a GitHub Release or publish to the Chrome Web Store. The app build is not notarized. The Chrome manifest version is separate from the Git tag.
 
 ## Development
 

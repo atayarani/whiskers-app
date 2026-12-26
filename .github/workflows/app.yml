@@ -1,0 +1,31 @@
+name: App
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - run: go mod verify
+      - run: go test -race ./...
+      - run: |
+          mkdir -p dist
+          sh scripts/build-app.sh dist/app
+          COPYFILE_DISABLE=1 tar -czf dist/whiskers-app.tar.gz -C dist/app .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whiskers-app-macos-${{ runner.arch }}
+          path: dist/whiskers-app.tar.gz
+          if-no-files-found: error

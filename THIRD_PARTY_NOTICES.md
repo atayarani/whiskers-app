@@ -15,7 +15,7 @@ The desktop web interface in `cmd/whiskers-desktop/web/` was adapted from the au
 
 ## Go module dependencies
 
-This repository distributes source code only. Building binaries fetches the modules listed in `go.mod` through the Go module toolchain under their upstream licenses:
+The source checkout does not contain binaries. The app build includes the Go toolchain notices and the notices for the modules it compiles.
 
 ### Direct dependencies
 

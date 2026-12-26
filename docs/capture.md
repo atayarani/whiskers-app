@@ -6,7 +6,7 @@ Start with the [read-only demo](../README.md#try-it-without-a-personal-vault). T
 
 These commands use the vault from the [setup instructions](../README.md#use-your-own-vault). Run them from the source checkout. Chrome capture does not require the desktop window.
 
-1. Create private state and build the unpacked extension once. Use a new directory. Keep the token file separate from the extension files.
+1. Create private state for the capture token. Use a new directory. Keep the token file separate from the extension files.
 
    ```sh
    (
@@ -16,13 +16,14 @@ These commands use the vault from the [setup instructions](../README.md#use-your
      mkdir -p "$(dirname "$state")"
      mkdir "$state"
      openssl rand -hex 32 > "$state/capture-token"
-     node scripts/build-live-extension.cjs "$state/extension"
    )
    ```
 
+   Use the [local or GitHub Actions build](../README.md#build-the-app-and-the-chrome-extension). Use a permanent directory for the unpacked files.
+
 2. Open `chrome://extensions` in Chrome.
 3. Enable **Developer mode**.
-4. Select **Load unpacked** and choose only `~/.local/state/whiskers/extension`.
+4. Select **Load unpacked** and choose the build directory that contains `manifest.json`.
 5. Verify the name **Whiskers Bookmarks (Go)** and ID `gbojakjodplhoeahhcjmgiedebppfegn`.
 6. Stop the read-only companion on port `9876`.
 7. Start the capture companion. Use this command again after a restart.

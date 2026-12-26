@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
-const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
+const { mkdtempSync, readdirSync, readFileSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
@@ -21,6 +21,8 @@ test("Go extension builds with a stable ID and uses port 9876", async (t) => {
   const build = require.resolve("../scripts/build-live-extension.cjs");
   execFileSync(process.execPath, [build, output]);
   assert.throws(() => execFileSync(process.execPath, [build, output], { stdio: "pipe" }), /EEXIST/);
+  assert.deepEqual(readdirSync(output).sort(), ["LICENSE", "manifest.json", "popup.css", "popup.html", "popup.js"]);
+  assert.equal(readFileSync(join(output, "LICENSE"), "utf8"), readFileSync(join(__dirname, "..", "LICENSE"), "utf8"));
   const manifest = JSON.parse(readFileSync(join(output, "manifest.json"), "utf8"));
   const id = createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex").slice(0, 32)
     .replace(/./g, c => "abcdefghijklmnop"[parseInt(c, 16)]);

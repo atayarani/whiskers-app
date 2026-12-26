@@ -32,6 +32,7 @@ const files = {
   "popup.html": read("popup.html").replaceAll("Whiskers Bookmarks (Test)", name).replaceAll("test companion", "Go companion"),
   "popup.js": read("popup.js").replaceAll("9877", "9876").replaceAll("test companion", "Go companion"),
   "popup.css": read("popup.css"),
+  "LICENSE": readFileSync(join(source, "..", "LICENSE"), "utf8"),
 };
 mkdirSync(output);
 for (const [file, text] of Object.entries(files)) writeFileSync(join(output, file), text, { flag: "wx" });
