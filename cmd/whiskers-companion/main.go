@@ -5,15 +5,12 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"os"
-	"regexp"
-	"strconv"
 	"time"
-)
 
-var extensionOrigin = regexp.MustCompile(`^chrome-extension://[a-p]{32}$`)
+	"github.com/atayarani/desktop-kit/companion"
+)
 
 func main() {
 	test := flag.String("test-vault", "", "absolute path of a synthetic Whiskers vault")
@@ -64,10 +61,10 @@ func run(vault *testVault, port int, token, origin, desktopToken string) error {
 	if token != "" && !validCaptureToken(token) {
 		return fmt.Errorf("capture token must contain 64 hex characters")
 	}
-	if origin != "" && (token == "" || !extensionOrigin.MatchString(origin)) {
+	if origin != "" && (token == "" || !companion.ValidExtensionOrigin(origin)) {
 		return fmt.Errorf("WHISKERS_CAPTURE_ORIGIN requires a capture token and a chrome-extension:// origin")
 	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	listener, err := companion.ListenLoopback(port)
 	if err != nil {
 		return err
 	}
