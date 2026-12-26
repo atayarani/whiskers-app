@@ -1,56 +1,12 @@
+// Desktop Kit d74cd553a5f8b7452e52110d5d96bfc060a5975e · web/appearance/ghostty.mjs
+import { colorScheme, parseGhosttyTheme as parse, restoreGhosttyColors } from "./palette.mjs";
+
 const key = "whiskersGhosttyTheme";
 const roles = ["background", "foreground", "accent", "accent-text", "danger", "warning", "selection-bg", "selection-fg"];
-const hex = value => typeof value === "string" && /^#?[\da-f]{6}$/i.test(value) ? `#${value.replace(/^#/, "").toLowerCase()}` : null;
-
-function luminance(color) {
-  return [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
-    const value = Number.parseInt(color.slice(1 + i * 2, 3 + i * 2), 16) / 255;
-    return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-  }, 0);
-}
-
-function contrast(a, b) {
-  const levels = [luminance(a) + 0.05, luminance(b) + 0.05];
-  return Math.max(...levels) / Math.min(...levels);
-}
-
-const ink = background => luminance(background) < 0.179 ? "#ffffff" : "#000000";
-const readable = (background, ...colors) => colors.find(color => color && contrast(color, background) >= 4.5) ?? ink(background);
 
 export function parseGhosttyTheme(text) {
-  const options = new Map();
-  const palette = new Map();
-  for (const line of text.split(/\r?\n/)) {
-    const setting = /^\s*([\w-]+)\s*=\s*(.*?)\s*$/.exec(line);
-    if (!setting) continue;
-    const [, name, value] = setting;
-    if (name === "palette") {
-      const entry = /^(\d+|0x[\da-f]+|0o[0-7]+|0b[01]+)\s*=\s*(.*)$/i.exec(value);
-      const color = hex(entry?.[2]);
-      if (color) palette.set(Number(entry[1]), color);
-    } else {
-      options.set(name, value);
-    }
-  }
-  const background = hex(options.get("background"));
-  const textColor = hex(options.get("foreground"));
-  if (!background || !textColor) throw new Error("Choose a Ghostty theme with hexadecimal background and foreground colors.");
-  const foreground = readable(background, textColor);
-  const accent = readable(background, hex(options.get("cursor-color")), palette.get(4), palette.get(12), palette.get(6), foreground);
-  const selection = name => {
-    const value = options.get(name);
-    if (value === "cell-foreground") return textColor;
-    if (value === "cell-background") return background;
-    return hex(value);
-  };
-  const selectionBG = selection("selection-background") ?? foreground;
-  return {
-    background, foreground, accent, "accent-text": ink(accent),
-    danger: readable(background, palette.get(1), palette.get(9), foreground),
-    warning: readable(background, palette.get(3), palette.get(11), foreground),
-    "selection-bg": selectionBG,
-    "selection-fg": readable(selectionBG, selection("selection-foreground"), background),
-  };
+  const colors = parse(text);
+  return Object.fromEntries(roles.map(role => [role, colors[role]]));
 }
 
 export async function setupGhostty(doc, storage) {
@@ -61,13 +17,14 @@ export async function setupGhostty(doc, storage) {
   const status = doc.getElementById("ghostty-status");
   let active = false;
   function apply(theme) {
-    active = Boolean(theme && typeof theme.name === "string" && roles.every(role => hex(theme.colors?.[role])));
+    const colors = restoreGhosttyColors(theme?.colors, roles);
+    active = Boolean(colors && typeof theme.name === "string");
     for (const role of roles) {
       const property = `--ghostty-${role}`;
-      if (active) root.style.setProperty(property, hex(theme.colors[role]));
+      if (active) root.style.setProperty(property, colors[role]);
       else root.style.removeProperty(property);
     }
-    if (active) root.dataset.ghostty = ink(hex(theme.colors.background)) === "#ffffff" ? "dark" : "light";
+    if (active) root.dataset.ghostty = colorScheme(colors.background);
     else delete root.dataset.ghostty;
     status.textContent = active ? `Theme: ${theme.name.slice(0, 120)}` : "Default appearance";
     reset.disabled = !active;

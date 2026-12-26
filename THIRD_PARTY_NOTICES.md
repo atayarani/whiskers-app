@@ -13,6 +13,11 @@ The desktop web interface in `cmd/whiskers-desktop/web/` was adapted from the au
 - License: MIT License
 - Copyright (c) 2021 Catppuccin
 
+## Ghostty theme parser
+
+`extension/palette.mjs` contains Desktop Kit's [Ghostty parser](https://github.com/atayarani/desktop-kit/blob/d74cd553a5f8b7452e52110d5d96bfc060a5975e/web/appearance/ghostty.mjs).
+The file includes the MIT License and copyright notice.
+
 ## Go module dependencies
 
 The source checkout does not contain binaries. The app build includes the Go toolchain notices and the notices for the modules it compiles.

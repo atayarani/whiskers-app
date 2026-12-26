@@ -33,6 +33,7 @@ const files = {
   "popup.js": read("popup.js").replaceAll("9877", "9876").replaceAll("test companion", "Go companion"),
   "popup.css": read("popup.css"),
   "ghostty.mjs": read("ghostty.mjs"),
+  "palette.mjs": read("palette.mjs"),
   "LICENSE": readFileSync(join(source, "..", "LICENSE"), "utf8"),
 };
 mkdirSync(output);

@@ -21,7 +21,9 @@ test("Go extension builds with a stable ID and uses port 9876", async (t) => {
   const build = require.resolve("../scripts/build-live-extension.cjs");
   execFileSync(process.execPath, [build, output]);
   assert.throws(() => execFileSync(process.execPath, [build, output], { stdio: "pipe" }), /EEXIST/);
-  assert.deepEqual(readdirSync(output).sort(), ["LICENSE", "ghostty.mjs", "manifest.json", "popup.css", "popup.html", "popup.js"]);
+  assert.deepEqual(readdirSync(output).sort(), ["LICENSE", "ghostty.mjs", "manifest.json", "palette.mjs", "popup.css", "popup.html", "popup.js"]);
+  const { parseGhosttyTheme } = await import(join(output, "ghostty.mjs"));
+  assert.equal(parseGhosttyTheme("background=111111\nforeground=222222").foreground, "#ffffff");
   assert.equal(readFileSync(join(output, "LICENSE"), "utf8"), readFileSync(join(__dirname, "..", "LICENSE"), "utf8"));
   const manifest = JSON.parse(readFileSync(join(output, "manifest.json"), "utf8"));
   const id = createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex").slice(0, 32)

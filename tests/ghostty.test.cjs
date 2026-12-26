@@ -35,6 +35,8 @@ test("Ghostty import persists across opens and does not replace a theme on inval
   await importFile(first, themeFile);
   assert.equal(first.root.dataset.ghostty, "dark");
   assert.equal(first.colors.get("--ghostty-accent"), "#99ccff");
+  assert.equal(first.colors.get("--ghostty-warning"), "#f1f1f1");
+  assert.equal(first.colors.get("--ghostty-danger"), "#f1f1f1");
   assert.equal(first.colors.get("--ghostty-selection-fg"), "#101020");
   await importFile(first, "background = url(https://example.test)");
   assert.match(first.controls.get("ghostty-status").textContent, /hexadecimal/);

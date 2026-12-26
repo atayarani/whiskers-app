@@ -4,7 +4,6 @@ import (
 	"embed"
 	"errors"
 	"flag"
-	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -73,10 +72,9 @@ func main() {
 		log.Fatal(err)
 	}
 	assets := http.NewServeMux()
-	assets.HandleFunc("GET /ghostty.mjs", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		_, _ = io.WriteString(w, extension.GhosttyModule)
-	})
+	themes := http.FileServerFS(extension.ThemeAssets)
+	assets.Handle("GET /ghostty.mjs", themes)
+	assets.Handle("GET /palette.mjs", themes)
 	assets.Handle("/", application.BundledAssetFileServer(web))
 	app := application.New(application.Options{
 		Name:     "Whiskers",

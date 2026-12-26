@@ -1,7 +1,7 @@
 // Package extension embeds the theme code shared by the popup and desktop.
 package extension
 
-import _ "embed"
+import "embed"
 
-//go:embed ghostty.mjs
-var GhosttyModule string
+//go:embed ghostty.mjs palette.mjs
+var ThemeAssets embed.FS
