@@ -59,8 +59,15 @@ func openVault(dir, expectedMarker string) (*testVault, error) {
 	marker, markerErr := fs.ReadFile(root.FS(), "AGENTS.md")
 	firstLine, _, _ := strings.Cut(string(marker), "\n")
 	inbox, inboxErr := fs.Stat(root.FS(), "_inbox")
-	if markerErr != nil || strings.TrimSuffix(firstLine, "\r") != expectedMarker || inboxErr != nil || !inbox.IsDir() {
+	firstLine = strings.TrimSuffix(firstLine, "\r")
+	if expectedMarker == "" && (firstLine == testMarker || firstLine == liveMarker) {
+		expectedMarker = firstLine
+	}
+	if markerErr != nil || expectedMarker == "" || firstLine != expectedMarker || inboxErr != nil || !inbox.IsDir() {
 		root.Close()
+		if expectedMarker == "" {
+			return nil, errors.New("select a Whiskers vault with a supported AGENTS.md marker and an existing _inbox directory")
+		}
 		return nil, fmt.Errorf("select a vault with the marker %q and an existing _inbox directory", expectedMarker)
 	}
 	return &testVault{Root: root}, nil

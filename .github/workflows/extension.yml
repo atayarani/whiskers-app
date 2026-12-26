@@ -3,7 +3,13 @@ name: Chrome extension
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    paths:
+      - 'extension/**'
+      - 'scripts/build-live-extension.cjs'
+      - 'tests/extension.test.cjs'
+      - 'LICENSE'
+      - '.github/workflows/extension.yml'
+    tags: ['extension-v*']
   workflow_dispatch:
 
 permissions:
@@ -16,13 +22,32 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version: '22'
       - run: node --test tests/extension.test.cjs
       - run: |
           mkdir -p dist
           node scripts/build-live-extension.cjs dist/extension
+          cd dist/extension
+          zip -q ../whiskers-chrome-extension.zip ./*
       - uses: actions/upload-artifact@v4
         with:
           name: whiskers-chrome-extension
-          path: dist/extension/
+          path: dist/whiskers-chrome-extension.zip
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/extension-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: whiskers-chrome-extension
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" whiskers-chrome-extension.zip --repo "$GITHUB_REPOSITORY"
+          --verify-tag --latest=false --title "Whiskers extension ${GITHUB_REF_NAME#extension-v}"
+          --notes 'Extract the ZIP and load it as an unpacked extension. This is not a Chrome Web Store release.'

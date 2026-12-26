@@ -10,6 +10,29 @@ The source checkout does not contain a bookmark collection or prebuilt binaries.
 
 [Raindrop.io](https://raindrop.io/) inspired the app, so “My Favorite Things” felt like a natural place to find its name. In the song, raindrops on roses come just before whiskers on kittens.
 
+## Install Whiskers from a DMG
+
+1. Download the DMG for your Mac from [Releases](https://github.com/atayarani/whiskers-app/releases).
+2. Open the DMG.
+3. Drag `Whiskers.app` to **Applications**.
+4. Open Whiskers and select **Choose vault…**.
+5. Select a compatible vault or the demo vault described below.
+
+The Finder app reads the selected vault without starting a network listener. Select the vault again each time you open Whiskers. The app does not start the separate Chrome capture service.
+
+The GitHub build targets Apple silicon. The app uses an ad-hoc signature and does not have Apple notarization.
+
+### If Gatekeeper blocks the app
+
+Use these steps only for a DMG from the official [Whiskers Releases page](https://github.com/atayarani/whiskers-app/releases). If macOS reports malware or says the app is damaged, stop.
+
+1. Try to open the copy of Whiskers in **Applications**.
+2. Open **System Settings → Privacy & Security**.
+3. Select **Open Anyway** next to the Whiskers notice.
+4. Confirm the prompt.
+
+If **Open Anyway** is not available, do not disable Gatekeeper. A managed Mac can block this option.
+
 ## Try it without a personal vault
 
 Use macOS 27 or later, Xcode Command Line Tools, and Go 1.26 or later with cgo enabled. The desktop uses the system WebKit. The following commands run from the repository root. The Chrome build and extension tests also need Node.js 22 or later.
@@ -114,28 +137,31 @@ The app and extension have separate builds. Run these commands from the source c
 
 ```sh
 mkdir -p dist
-sh scripts/build-app.sh dist/app
+sh scripts/build-dmg.sh dist/dmg
 node scripts/build-live-extension.cjs dist/extension
 ```
 
-- **App:** Build on macOS with Go and Xcode Command Line Tools. The build creates two binaries for the host architecture and includes license notices. Use them in place of the binaries in the demo commands. The build does not include a vault path or a Finder bundle.
+- **App:** Build on macOS with Go and Xcode Command Line Tools. The DMG contains a Finder app for the host architecture. It does not embed a vault path. To build only the two terminal binaries, run `sh scripts/build-app.sh dist/app`.
 - **Chrome extension:** Build with Node.js 22 or later. Load `dist/extension` as an unpacked extension. Follow the [capture guide](docs/capture.md) to pair it. The build does not create a token.
 - Both builds require a new output directory. To rebuild, use a different output directory or remove the old build first.
 
 ### GitHub Actions and versions
 
-The **App** and **Chrome extension** workflows run separately on pushes to `main` and on version tags such as `v0.1.0`. Start either workflow manually from the **Actions** tab.
+A push to `main` builds only the components affected by the changed paths. A shared input such as `LICENSE` triggers both builds. Start either workflow manually from the **Actions** tab. Main and manual builds keep their files as workflow artifacts.
 
-Download each build from its workflow run. For the app, extract the downloaded ZIP, then extract `whiskers-app.tar.gz` to keep the executable permissions. For Chrome, extract the ZIP and load the directory that contains `manifest.json`.
+Tag a tested commit on `main` when you want to release that component:
 
-Use `main` for development. When you want to mark a version, tag a tested commit on `main` and push only that tag:
+| Tag | GitHub release asset |
+|---|---|
+| `app-v0.1.0` | macOS DMG |
+| `extension-v1.0.0` | Unpacked Chrome extension ZIP |
 
 ```sh
-git tag -a v0.1.0 -m "Whiskers v0.1.0"
-git push origin v0.1.0
+git tag -a app-v0.1.0 -m "Whiskers app v0.1.0"
+git push origin app-v0.1.0
 ```
 
-A tag runs both builds but does not create a GitHub Release or publish to the Chrome Web Store. The app build is not notarized. The Chrome manifest version is separate from the Git tag.
+Push only the tag for the component you want to release. The Chrome manifest version is separate from the Git tag. An extension tag does not publish to the Chrome Web Store.
 
 ## Development
 

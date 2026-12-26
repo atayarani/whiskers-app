@@ -4,7 +4,7 @@ Start with the [read-only demo](../README.md#try-it-without-a-personal-vault). T
 
 ## Chrome capture for a personal vault
 
-These commands use the vault from the [setup instructions](../README.md#use-your-own-vault). Run them from the source checkout. Chrome capture does not require the desktop window.
+These commands use the vault from the [setup instructions](../README.md#use-your-own-vault). Run them from the source checkout. Chrome capture does not require the desktop window. The DMG app does not start the capture service. Build the standalone companion for these commands.
 
 1. Create private state for the capture token. Use a new directory. Keep the token file separate from the extension files.
 

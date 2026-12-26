@@ -3,7 +3,15 @@ name: App
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    paths:
+      - 'cmd/**'
+      - 'go.*'
+      - 'scripts/build-app.sh'
+      - 'scripts/build-dmg.sh'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'LICENSE'
+      - '.github/workflows/app.yml'
+    tags: ['app-v*']
   workflow_dispatch:
 
 permissions:
@@ -17,15 +25,32 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-          check-latest: true
       - run: go mod verify
       - run: go test -race ./...
-      - run: |
+      - name: Build Finder installer
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then export WHISKERS_VERSION="${GITHUB_REF_NAME#app-v}"; fi
           mkdir -p dist
-          sh scripts/build-app.sh dist/app
-          COPYFILE_DISABLE=1 tar -czf dist/whiskers-app.tar.gz -C dist/app .
+          sh scripts/build-dmg.sh dist/dmg
       - uses: actions/upload-artifact@v4
         with:
-          name: whiskers-app-macos-${{ runner.arch }}
-          path: dist/whiskers-app.tar.gz
+          name: whiskers-app-dmg
+          path: dist/dmg/*.dmg
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/app-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: whiskers-app-dmg
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" ./*.dmg --repo "$GITHUB_REPOSITORY"
+          --verify-tag --title "Whiskers ${GITHUB_REF_NAME#app-v}"
+          --notes 'Drag Whiskers.app into Applications. This build is ad-hoc signed, not notarized.'

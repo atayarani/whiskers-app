@@ -15,10 +15,11 @@ import (
 const maxBookmarkBytes = 8 << 20
 
 type BookmarkView struct {
-	client *http.Client
-	base   string
-	vault  string
-	token  string
+	client   *http.Client
+	base     string
+	vault    string
+	token    string
+	portable *portableReader
 }
 
 func newBookmarkView(base, vault, token string) *BookmarkView {
@@ -35,6 +36,11 @@ func newBookmarkView(base, vault, token string) *BookmarkView {
 }
 
 func (v *BookmarkView) List(ctx context.Context) (json.RawMessage, error) {
+	if p := v.portable; p != nil {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.read(ctx, p.vault)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.base+"/bookmarks.json", nil)
 	if err != nil {
 		return nil, err
@@ -54,6 +60,10 @@ func (v *BookmarkView) List(ctx context.Context) (json.RawMessage, error) {
 	if len(body) > maxBookmarkBytes {
 		return nil, errors.New("bookmark response exceeds 8 MiB")
 	}
+	return validateSnapshot(body, v.vault)
+}
+
+func validateSnapshot(body []byte, vault string) (json.RawMessage, error) {
 	var data struct {
 		Vault     string            `json:"vault"`
 		Bookmarks []json.RawMessage `json:"bookmarks"`
@@ -61,7 +71,7 @@ func (v *BookmarkView) List(ctx context.Context) (json.RawMessage, error) {
 	if err := json.Unmarshal(body, &data); err != nil {
 		return nil, err
 	}
-	if data.Vault != v.vault {
+	if data.Vault != vault {
 		return nil, errors.New("bookmark server does not serve the expected vault")
 	}
 	if data.Bookmarks == nil {

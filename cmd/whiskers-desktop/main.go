@@ -28,6 +28,10 @@ func main() {
 	}
 	target, err := bundledTarget(executable)
 	var token string
+	var view *BookmarkView
+	macOSDir := filepath.Dir(executable)
+	contents := filepath.Dir(macOSDir)
+	helper := filepath.Join(contents, "Helpers", "whiskers-companion")
 	switch {
 	case err == nil:
 		if flag.NFlag() != 0 || flag.NArg() != 0 {
@@ -49,11 +53,18 @@ func main() {
 			log.Fatal(err)
 		}
 		token = os.Getenv("WHISKERS_DESKTOP_TOKEN")
+	case errors.Is(err, os.ErrNotExist) && flag.NArg() == 0 &&
+		filepath.Base(macOSDir) == "MacOS" && filepath.Base(contents) == "Contents" && portableHelperExists(helper):
+		view = &BookmarkView{portable: &portableReader{helper: helper}}
 	default:
 		log.Fatalf("could not load the bundled target: %v", err)
 	}
 
-	view := newBookmarkView("http://"+net.JoinHostPort("127.0.0.1", strconv.Itoa(target.Port)), filepath.Clean(target.Vault), token)
+	title := "Whiskers"
+	if view == nil {
+		view = newBookmarkView("http://"+net.JoinHostPort("127.0.0.1", strconv.Itoa(target.Port)), filepath.Clean(target.Vault), token)
+		title += " — " + filepath.Base(target.Vault)
+	}
 	web, err := fs.Sub(frontend, "web")
 	if err != nil {
 		log.Fatal(err)
@@ -65,11 +76,16 @@ func main() {
 		Mac:      application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 	})
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "Whiskers — " + filepath.Base(target.Vault),
+		Title:  title,
 		Width:  1120,
 		Height: 760,
 	})
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func portableHelperExists(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
 }

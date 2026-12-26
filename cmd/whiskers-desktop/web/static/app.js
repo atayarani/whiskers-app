@@ -78,6 +78,7 @@ import { Call } from "/wails/runtime.js";
   const $ = (id) => document.getElementById(id);
   const els = {
     refresh: $("refresh"),
+    chooseVault: $("choose-vault"),
     search: $("search"),
     totals: $("totals"),
     sortToggle: $("sort-toggle"),
@@ -115,8 +116,11 @@ import { Call } from "/wails/runtime.js";
   async function loadData() {
     setLoading(true);
     try {
-      state.data = await Call.ByName("main.BookmarkView.List");
-      render();
+      const data = await Call.ByName("main.BookmarkView.List");
+      if (data) {
+        state.data = data;
+        render();
+      }
     } catch (e) {
       els.list.innerHTML = `<div class="empty">error loading data: ${escapeHTML(e.message)}</div>`;
     } finally {
@@ -623,7 +627,37 @@ import { Call } from "/wails/runtime.js";
 
   // ---------- boot ----------
 
-  Call.ByName("main.BookmarkView.CanManage").then((enabled) => {
-    state.canManage = enabled;
-  }).finally(loadData);
+  els.chooseVault.addEventListener("click", async () => {
+    els.chooseVault.disabled = true;
+    els.refresh.disabled = true;
+    els.moveStatus.hidden = true;
+    try {
+      const data = await Call.ByName("main.BookmarkView.ChooseVault");
+      if (data) {
+        state.data = data;
+        state.selectedCollection = null;
+        state.selectedTags.clear();
+        render();
+        els.moveStatus.textContent = `Vault: ${data.vault}`;
+        els.moveStatus.hidden = false;
+      }
+    } catch (error) {
+      els.moveStatus.textContent = error.message;
+      els.moveStatus.hidden = false;
+    } finally {
+      els.chooseVault.disabled = false;
+      els.refresh.disabled = !state.data;
+    }
+  });
+
+  Promise.all([
+    Call.ByName("main.BookmarkView.CanManage"),
+    Call.ByName("main.BookmarkView.CanChooseVault"),
+  ]).then(([canManage, canChooseVault]) => {
+    state.canManage = canManage;
+    if (!canChooseVault) return loadData();
+    els.chooseVault.hidden = false;
+    els.refresh.disabled = true;
+    els.list.textContent = "Choose a Whiskers vault to view its bookmarks.";
+  });
 })();

@@ -20,9 +20,28 @@ func main() {
 	live := flag.String("live-vault", "", "absolute path of an existing live Whiskers vault")
 	port := flag.Int("port", 0, "loopback port (0 selects a free port)")
 	tokenFile := flag.String("capture-token-file", "", "absolute path of a private capture token file")
+	snapshotVault := flag.String("snapshot-vault", "", "print one read-only snapshot of a compatible vault")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		log.Fatal("unexpected positional arguments")
+	}
+	if *snapshotVault != "" {
+		if flag.NFlag() != 1 {
+			log.Fatal("-snapshot-vault must be used alone")
+		}
+		vault, err := openVault(*snapshotVault, "")
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer vault.Close()
+		data, err := vault.list()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(data); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	vault, err := openConfiguredVault(*test, *live)
 	if err != nil {
