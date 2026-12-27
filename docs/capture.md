@@ -122,3 +122,20 @@ unset desktop_token companion_pid
 3. Select **Restore**. The file returns to `guides/maps/atlas.md`.
 
 Restore requires the original collection and refuses to overwrite a file. Reload after external edits. The companion has no permanent delete action. Keep any `.whiskers-move-*` recovery directory if a move fails. Check the companion log before attempting manual recovery.
+
+## Desktop write contract
+
+The portable Finder app can browse with its one-shot snapshot helper. The helper does not need a network listener or a token. Keep that read path independent of the companion service.
+
+The desktop sends all edits to one write-enabled companion for the selected vault. It never edits vault files directly. Require explicit management setup on numeric loopback and verify the vault identity before enabling edits. If the companion is absent or serves another vault, keep portable browsing available and keep edits disabled. The extension capture token does not authorize desktop edits.
+
+1. Load a snapshot to preview a change. Keep the vault identity, record path, and exact file revision from that snapshot.
+2. Send those fields with the requested change and desktop management token. Never put the token in a URL.
+3. Authenticate the request before taking the companion's vault mutex. Under that mutex, check the vault identity, current revision, and destination before writing. Keep the lock through publication or rollback.
+4. Treat a conflict as a request to reload and review. Keep the user's unsaved input. Do not retry the write automatically with a newer revision.
+
+Trash and restore already use snapshot revisions and return HTTP `409` on a stale revision. Their request vault identity check runs before the mutex because the companion's open vault does not change. Future edits must recheck the exact staged bytes before publication. A bulk change must revalidate every affected file before applying the preview.
+
+The current mutex serializes only requests in one process. Run only one write-enabled companion per vault today. Before adding new desktop edit operations, require an exclusive OS advisory lock tied to the opened vault directory. Take it before accepting writes and hold it until the companion exits. A second writer must fail even on a different port or through a path alias. Readers do not need that lock.
+
+Obsidian and external agents do not take the companion lock. Revision checks and no-overwrite publication protect against detected conflicts. They do not make concurrent changes from external tools atomic.

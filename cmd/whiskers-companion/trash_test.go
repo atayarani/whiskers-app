@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"io/fs"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,34 +43,87 @@ func TestTrashAndRestore(t *testing.T) {
 	const host = "127.0.0.1:12345"
 	captureToken, desktopToken := strings.Repeat("a1", 32), strings.Repeat("b2", 32)
 	handler := bookmarksHandler(vault, host, captureToken, "", desktopToken)
-	call := func(endpoint, file, version, token string, want int) {
+	request := func(endpoint string, move moveRequest, token string) *http.Request {
 		t.Helper()
-		body, err := json.Marshal(moveRequest{Vault: vault.Name(), Path: file, Revision: version})
+		body, err := json.Marshal(move)
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := httptest.NewRequest("POST", "http://"+host+endpoint, bytes.NewReader(body))
+		r := httptest.NewRequest(http.MethodPost, "http://"+host+endpoint, bytes.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set("Content-Type", "application/json")
+		return r
+	}
+	serve := func(r *http.Request) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
-		if w.Code != want {
-			t.Fatalf("%s: HTTP %d, want %d: %s", endpoint, w.Code, want, w.Body)
+		return w
+	}
+	check := func(r *http.Request, want int) {
+		t.Helper()
+		if w := serve(r); w.Code != want {
+			t.Fatalf("%s: HTTP %d, want %d: %s", r.URL.Path, w.Code, want, w.Body)
 		}
 	}
-	call("/v1/trash", source, vaultcore.Revision(original), captureToken, 401)
-	call("/v1/trash", "../example.md", vaultcore.Revision(original), desktopToken, 400)
+	call := func(endpoint, file, version, token string, want int) {
+		t.Helper()
+		check(request(endpoint, moveRequest{Vault: vault.Name(), Path: file, Revision: version}, token), want)
+	}
+	preview := func(name string) moveRequest {
+		t.Helper()
+		w := serve(httptest.NewRequest(http.MethodGet, "http://"+host+"/bookmarks.json", nil))
+		var snapshot vaultcore.Snapshot
+		if err := json.Unmarshal(w.Body.Bytes(), &snapshot); w.Code != 200 || err != nil {
+			t.Fatalf("preview returned HTTP %d: %v", w.Code, err)
+		}
+		for _, b := range snapshot.Bookmarks {
+			if b.Path == name {
+				if b.Revision == "" {
+					t.Fatal("preview lacks a revision")
+				}
+				return moveRequest{Vault: snapshot.Vault, Path: b.Path, Revision: b.Revision}
+			}
+		}
+		t.Fatalf("preview did not include %s", name)
+		return moveRequest{}
+	}
+	before := preview(source)
+	check(request("/v1/trash", before, captureToken), 401)
+	call("/v1/trash", "../example.md", before.Revision, desktopToken, 400)
+	wrongVault := before
+	wrongVault.Vault = filepath.Join(dir, "other-vault")
+	check(request("/v1/trash", wrongVault, desktopToken), 409)
+	fromBrowser := request("/v1/trash", before, desktopToken)
+	fromBrowser.Header.Set("Origin", "https://docs.example")
+	check(fromBrowser, 403)
 	edited := bytes.Join([][]byte{original, []byte("\r\nExternal edit.")}, nil)
 	put(source, edited)
-	call("/v1/trash", source, vaultcore.Revision(original), desktopToken, 409)
+	check(request("/v1/trash", before, desktopToken), 409)
 	if got, err := fs.ReadFile(vault.FS(), source); err != nil || !bytes.Equal(got, edited) {
 		t.Fatalf("stale move changed the external edit: %v", err)
 	}
 	if _, err := fs.Stat(vault.FS(), trash); !os.IsNotExist(err) {
 		t.Fatalf("trash destination after rejected move: %v", err)
 	}
-	put(source, original)
-	call("/v1/trash", source, vaultcore.Revision(original), desktopToken, 204)
+	current := preview(source)
+	if current.Revision == before.Revision {
+		t.Fatal("reload did not see the external edit")
+	}
+	start := make(chan struct{})
+	results := make(chan int, 2)
+	for i := 0; i < 2; i++ {
+		r := request("/v1/trash", current, desktopToken)
+		go func() {
+			<-start
+			results <- serve(r).Code
+		}()
+	}
+	close(start)
+	statuses := []int{<-results, <-results}
+	slices.Sort(statuses)
+	if !slices.Equal(statuses, []int{204, 409}) {
+		t.Fatalf("concurrent applies returned %v, want [204 409]", statuses)
+	}
 	if _, err := fs.Stat(vault.FS(), source); !os.IsNotExist(err) {
 		t.Fatalf("active file after trash: %v", err)
 	}
@@ -81,7 +136,7 @@ func TestTrashAndRestore(t *testing.T) {
 		t.Fatalf("unexpected trash record: %+v", b)
 	}
 	raw, err := fs.ReadFile(vault.FS(), trash)
-	_, beforeNotes, _ := bytes.Cut(original, []byte("<!-- /llm-managed -->"))
+	_, beforeNotes, _ := bytes.Cut(edited, []byte("<!-- /llm-managed -->"))
 	_, afterNotes, _ := bytes.Cut(raw, []byte("<!-- /llm-managed -->"))
 	if err != nil || !bytes.Equal(beforeNotes, afterNotes) {
 		t.Fatalf("trash did not preserve notes: %v", err)
@@ -107,7 +162,7 @@ func TestTrashAndRestore(t *testing.T) {
 	}
 	put(collectionReadme, []byte("# Nested references\n"))
 	call("/v1/restore", trash, b.Revision, desktopToken, 204)
-	if got, err := fs.ReadFile(vault.FS(), source); err != nil || !bytes.Equal(got, original) {
+	if got, err := fs.ReadFile(vault.FS(), source); err != nil || !bytes.Equal(got, edited) {
 		t.Fatalf("restored file differs: %q (%v)", got, err)
 	}
 	const inbox = "_inbox/capture.md"

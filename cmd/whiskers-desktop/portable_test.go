@@ -7,9 +7,10 @@ import (
 )
 
 func TestPortableReader(t *testing.T) {
+	t.Setenv("WHISKERS_DESKTOP_TOKEN", "synthetic-token-that-must-not-reach-helper")
 	helper := filepath.Join(t.TempDir(), "whiskers-companion")
 	const snapshot = `{"vault":"/demo","bookmarks":[]}`
-	script := "#!/bin/sh\n[ \"$1\" = -snapshot-vault ] || exit 1\nprintf '%s' '" + snapshot + "'\n"
+	script := "#!/bin/sh\n[ \"$#\" = 2 ] && [ \"$1\" = -snapshot-vault ] && [ -z \"${WHISKERS_DESKTOP_TOKEN+x}\" ] || exit 1\nprintf '%s' '" + snapshot + "'\n"
 	if err := os.WriteFile(helper, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -20,6 +21,12 @@ func TestPortableReader(t *testing.T) {
 	view.portable.vault = "/demo"
 	if data, err := view.List(t.Context()); string(data) != snapshot || err != nil {
 		t.Fatalf("snapshot returned %s, %v", data, err)
+	}
+	if view.CanManage() {
+		t.Fatal("portable browsing enabled management")
+	}
+	if err := view.Move(t.Context(), "trash", "example.md", "preview-revision"); err == nil || err.Error() != "desktop management is not configured" {
+		t.Fatalf("portable move did not stop at the management gate: %v", err)
 	}
 	view.portable.vault = "/wrong"
 	if _, err := view.List(t.Context()); err == nil {
