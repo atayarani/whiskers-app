@@ -32,7 +32,7 @@ type BookmarkChanges struct {
 	Notes       *string   `json:"notes"`
 }
 
-func editTarget(data Snapshot, name, revision string) (Bookmark, error) {
+func filedTarget(data Snapshot, name, revision string) (Bookmark, error) {
 	i := slices.IndexFunc(data.Bookmarks, func(b Bookmark) bool { return b.Path == name })
 	if i < 0 {
 		return Bookmark{}, ErrMoveConflict
@@ -50,7 +50,7 @@ func (v *Vault) PreviewEdit(name, revision string) (EditableBookmark, error) {
 	if err != nil {
 		return EditableBookmark{}, err
 	}
-	b, err := editTarget(data, name, revision)
+	b, err := filedTarget(data, name, revision)
 	if err != nil {
 		return EditableBookmark{}, err
 	}
@@ -82,7 +82,7 @@ func (v *Vault) Edit(name, revision string, changes BookmarkChanges) error {
 	if err != nil {
 		return err
 	}
-	b, err := editTarget(data, name, revision)
+	b, err := filedTarget(data, name, revision)
 	if err != nil {
 		return err
 	}

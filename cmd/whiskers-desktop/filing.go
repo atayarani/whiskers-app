@@ -32,6 +32,13 @@ func (v *BookmarkView) FileCapture(ctx context.Context, path, revision, collecti
 	})
 }
 
+func (v *BookmarkView) MoveToCollection(ctx context.Context, path, revision, collection string) error {
+	_, err := v.desktopRequest(ctx, http.MethodPost, "move", map[string]string{
+		"vault": v.vault, "path": path, "revision": revision, "collection": collection,
+	})
+	return err
+}
+
 func (v *BookmarkView) PreviewEdit(ctx context.Context, path, revision string) (json.RawMessage, error) {
 	query := url.Values{"vault": {v.vault}, "path": {path}, "revision": {revision}}
 	return v.desktopRequest(ctx, http.MethodGet, "edit?"+query.Encode(), nil)
@@ -69,6 +76,9 @@ func (v *BookmarkView) desktopRequest(ctx context.Context, method, endpoint stri
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNoContent {
+		return nil, nil
+	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		message, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		return nil, fmt.Errorf("desktop request failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(message)))

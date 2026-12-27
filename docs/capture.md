@@ -144,6 +144,10 @@ Use a managed test vault to edit a filed bookmark. Select **Edit…** on the boo
 
 The desktop reads private notes through an authorized edit preview. Browser capture responses and general snapshots do not include private notes. If the revision changes, the companion rejects the save. The editor keeps the draft so you can copy it before closing the editor and reloading.
 
+## Move a filed bookmark in the desktop demo
+
+Select **Move…** on a filed bookmark in a managed test vault. Choose an existing destination collection. Select **Move bookmark**. The companion keeps the filename and all Markdown bytes. It rejects stale revisions and does not overwrite an existing file. If you move the bookmark to Trash after a collection move, **Restore** returns it to the new collection.
+
 ## Desktop write contract
 
 The portable Finder app can browse with its one-shot snapshot helper. The helper does not need a network listener or a token. Keep that read path independent of the companion service.

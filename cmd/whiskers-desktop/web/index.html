@@ -63,12 +63,12 @@
       <p id="filing-bookmark"></p>
       <label for="filing-collection">Collection</label>
       <select id="filing-collection" required autofocus></select>
-      <label for="filing-tags">Tags (optional)</label>
+      <label id="filing-tags-label" for="filing-tags">Tags (optional)</label>
       <select id="filing-tags" multiple size="7" aria-describedby="filing-tags-hint"></select>
       <small id="filing-tags-hint">Hold Command to select more than one tag.</small>
       <p id="filing-status" role="status"></p>
       <div class="dialog-actions">
-        <button type="submit">File bookmark</button>
+        <button id="filing-submit" type="submit">File bookmark</button>
         <button type="submit" formmethod="dialog" formnovalidate>Cancel</button>
       </div>
     </form>

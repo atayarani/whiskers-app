@@ -32,12 +32,24 @@ func (v *companionVault) handleMove(w http.ResponseWriter, r *http.Request, toke
 		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
 		return
 	}
-	var request moveRequest
+	var request struct {
+		moveRequest
+		Collection string `json:"collection"`
+	}
+	collectionMove := r.URL.Path == "/v1/desktop/move"
+	var input any = &request.moveRequest
+	if collectionMove {
+		input = &request
+	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF ||
+	if err := decoder.Decode(input); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF ||
 		!fs.ValidPath(request.Path) || len(request.Revision) != 64 {
 		http.Error(w, "expected a bookmark path and revision", http.StatusBadRequest)
+		return
+	}
+	if collectionMove && (!fs.ValidPath(request.Collection) || request.Collection == ".") {
+		http.Error(w, "expected a destination collection", http.StatusBadRequest)
 		return
 	}
 	if request.Vault != v.Name() {
@@ -46,9 +58,12 @@ func (v *companionVault) handleMove(w http.ResponseWriter, r *http.Request, toke
 	}
 	v.mu.Lock()
 	var err error
-	if r.URL.Path == "/v1/restore" {
+	switch r.URL.Path {
+	case "/v1/desktop/move":
+		err = v.MoveToCollection(request.Path, request.Revision, request.Collection)
+	case "/v1/restore":
 		err = v.Restore(request.Path, request.Revision)
-	} else {
+	default:
 		err = v.Trash(request.Path, request.Revision)
 	}
 	v.mu.Unlock()

@@ -23,6 +23,25 @@ var (
 	trashFields    = regexp.MustCompile(`(?m)^trashed_(?:from|at):[^\r\n]*\r?\n`)
 )
 
+// MoveToCollection moves a filed bookmark without changing its bytes or filename.
+// The caller must serialize vault writes.
+func (v *Vault) MoveToCollection(name, revision, collection string) error {
+	data, err := v.List()
+	if err != nil {
+		return err
+	}
+	b, err := filedTarget(data, name, revision)
+	if err != nil {
+		return err
+	}
+	if b.Collection == collection || !slices.ContainsFunc(data.Collections, func(c Collection) bool {
+		return c.Name == collection && c.Kind == "user"
+	}) {
+		return ErrMoveConflict
+	}
+	return v.moveFile(b, path.Join(collection, path.Base(b.Path)), nil)
+}
+
 // Trash moves a bookmark into Trash. The caller must serialize vault writes.
 func (v *Vault) Trash(name, revision string) error {
 	return v.move(name, revision, false)
@@ -75,6 +94,7 @@ func (v *Vault) move(name, revision string, restore bool) error {
 }
 
 // Stage the original before publication. A failed move puts it back without overwriting another file.
+// With no update, publish the original file in another user collection.
 func (v *Vault) moveFile(b Bookmark, destination string, update func([]byte) ([]byte, error)) (err error) {
 	if destination != b.Path {
 		if _, err := v.Lstat(destination); !errors.Is(err, fs.ErrNotExist) {
@@ -118,6 +138,16 @@ func (v *Vault) moveFile(b Bookmark, destination string, update func([]byte) ([]
 	}
 	if Revision(raw) != b.Revision {
 		return ErrMoveConflict
+	}
+	if update == nil {
+		dir := path.Dir(destination)
+		if info, err := v.Lstat(dir); err != nil || !info.IsDir() {
+			return ErrMoveConflict
+		}
+		if info, err := v.Lstat(path.Join(dir, "README.md")); err != nil || !info.Mode().IsRegular() {
+			return ErrMoveConflict
+		}
+		return v.Link(original, destination)
 	}
 	updated, err := update(raw)
 	if err != nil {

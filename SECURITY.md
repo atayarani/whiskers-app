@@ -14,7 +14,7 @@ The portable Finder app reads the selected vault through a bundled helper that r
 ## Write capabilities and tokens
 
 - **Read-only by default.** Write endpoints stay disabled until their tokens are explicitly configured.
-- **Separate 256-bit tokens.** Capture (`-capture-token-file` or `WHISKERS_CAPTURE_TOKEN`) and desktop management (`WHISKERS_DESKTOP_TOKEN`) each require 64 hexadecimal characters and must use different values. A browser capture token cannot authorize desktop management. Desktop capture, filing, and editing require a managed test vault.
+- **Separate 256-bit tokens.** Capture (`-capture-token-file` or `WHISKERS_CAPTURE_TOKEN`) and desktop management (`WHISKERS_DESKTOP_TOKEN`) each require 64 hexadecimal characters and must use different values. A browser capture token cannot authorize desktop management. Desktop capture, filing, editing, and collection moves require a managed test vault.
 - **Private token files.** `-capture-token-file` requires an absolute path to a non-symlink regular file with no group or other permissions (`mode & 0077 == 0`). Prefer `-capture-token-file` over environment variables for long-running services so tokens stay out of plists and process environments.
 - **Read-only Finder bundles.** Both the portable DMG app and the local vault-bound app ignore `WHISKERS_DESKTOP_TOKEN`. Neither contains a pairing token.
 - **Browser token storage.** The Chrome extension saves its capture token in `chrome.storage.local` (not `chrome.storage.sync`), scoped to that local browser profile. Avoid pasting tokens through synced or shared clipboards.
@@ -24,6 +24,7 @@ The portable Finder app reads the selected vault through a bundled helper that r
 
 - **Explicit vault guard.** Opening a vault requires an absolute path, an existing `_inbox/` directory, and the exact first-line marker in `AGENTS.md` (`# Bookmarks Vault — Test Fixture` for `-test-vault` or `# Bookmarks Vault — Agent Contract` for `-live-vault`).
 - **Path confinement.** Companion reads and writes run inside Go's `os.Root`. Symlinks inside the vault are skipped or rejected.
+- **Collection moves.** The companion checks the source revision and the existing destination collection. It preserves the filename and refuses to overwrite a destination file.
 - **Reversible moves.** Trash and restore require an exact SHA-256 file revision, refuse to overwrite an existing destination, preserve notes below `<!-- /llm-managed -->` on restore, and never permanently delete files.
 - **Single-companion lock.** A write-enabled companion takes an exclusive advisory lock on the vault directory before listening. A second companion with writes enabled cannot take the same lock. Read-only processes do not take the lock. Older companions and external editors do not honor it.
 - **Private notes and local artifacts.** Only the authorized desktop edit preview returns private notes. Keep your vault and its Git history outside this repository. Put private notes below `<!-- /llm-managed -->`; without that marker, the reader can display the full Markdown body. Do not distribute local `.app` bundles because `Contents/Resources/*-target.json` embeds your local vault path.

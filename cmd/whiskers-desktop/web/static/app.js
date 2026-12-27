@@ -333,8 +333,10 @@ import { Call } from "/wails/runtime.js";
       const actionButton = state.canManage && b.revision && (!isTrash || b.trashed_from)
         ? `<button class="bookmark-action" type="button" data-move="${action}" data-path="${escapeHTML(b.path)}" aria-label="${actionLabel}: ${escapeHTML(displayTitle)}">${actionLabel}</button>`
         : "";
-      const fileButton = state.canFileCapture && isInbox && b.revision
-        ? `<button class="bookmark-action" type="button" data-file="${escapeHTML(b.path)}" aria-label="File: ${escapeHTML(displayTitle)}">File…</button>`
+      const canChangeCollection = isInbox || (b.kind === "filed" && !b.trashed_from && state.data.collections.some(c => c.kind === "user" && c.name !== b.collection));
+      const collectionAction = isInbox ? "File" : "Move";
+      const fileButton = state.canFileCapture && canChangeCollection && b.revision
+        ? `<button class="bookmark-action" type="button" data-file="${escapeHTML(b.path)}" aria-label="${collectionAction}: ${escapeHTML(displayTitle)}">${collectionAction}…</button>`
         : "";
       const editButton = state.canFileCapture && b.kind === "filed" && b.revision && !b.trashed_from
         ? `<button class="bookmark-action" type="button" data-edit="${escapeHTML(b.path)}" aria-label="Edit: ${escapeHTML(displayTitle)}">Edit…</button>`
@@ -689,11 +691,17 @@ import { Call } from "/wails/runtime.js";
     state.moving = true;
     button.disabled = true;
     try {
-      const options = await Call.ByName("main.BookmarkView.FilingOptions");
-      if (!options.collections.length) throw new Error("This vault has no filing collections.");
+      const moving = bookmark.kind === "filed";
+      const options = moving
+        ? { collections: state.data.collections.filter(c => c.kind === "user" && c.name !== bookmark.collection).map(c => c.name), tags: [] }
+        : await Call.ByName("main.BookmarkView.FilingOptions");
+      if (!options.collections.length) throw new Error("This vault has no destination collections.");
       filing = bookmark;
-      $("filing-bookmark").textContent = bookmark.title || bookmark.url;
+      $("filing-heading").textContent = moving ? "Move bookmark" : "File inbox bookmark";
+      $("filing-submit").textContent = moving ? "Move bookmark" : "File bookmark";
+      $("filing-bookmark").textContent = moving ? `${bookmark.title || bookmark.url} (${bookmark.collection})` : bookmark.title || bookmark.url;
       $("filing-collection").replaceChildren(new Option("Choose a collection", ""), ...options.collections.map(name => new Option(name, name)));
+      for (const id of ["filing-tags-label", "filing-tags", "filing-tags-hint"]) $(id).hidden = moving;
       $("filing-tags").replaceChildren(...options.tags.map(name => new Option(name, name)));
       $("filing-status").textContent = "";
       filingDialog.showModal();
@@ -705,8 +713,13 @@ import { Call } from "/wails/runtime.js";
     }
   });
   onWrite(filingDialog, $("filing-form"), $("filing-status"), async () => {
+    const collection = $("filing-collection").value;
+    if (filing.kind === "filed") {
+      await Call.ByName("main.BookmarkView.MoveToCollection", filing.path, filing.revision, collection);
+      return `Moved bookmark to ${collection}.`;
+    }
     const tags = Array.from($("filing-tags").selectedOptions, option => option.value);
-    const result = await Call.ByName("main.BookmarkView.FileCapture", filing.path, filing.revision, $("filing-collection").value, tags);
+    const result = await Call.ByName("main.BookmarkView.FileCapture", filing.path, filing.revision, collection, tags);
     return `Filed ${result.path}.`;
   });
 
