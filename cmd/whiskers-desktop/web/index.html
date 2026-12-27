@@ -17,6 +17,7 @@
       </header>
       <button id="choose-vault" type="button" hidden>Choose vault…</button>
       <button id="add-bookmark" type="button" hidden>Add bookmark…</button>
+      <button id="manage-tags" type="button" hidden>Manage tags…</button>
       <details class="appearance">
         <summary>Appearance</summary>
         <button id="ghostty-import" type="button" disabled>Import Ghostty theme</button>
@@ -76,6 +77,38 @@
       <div class="dialog-actions">
         <button id="filing-submit" type="submit">File bookmark</button>
         <button type="submit" formmethod="dialog" formnovalidate>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="tag-dialog" class="write-dialog" aria-labelledby="tag-heading">
+    <form id="tag-form">
+      <h2 id="tag-heading">Manage tags</h2>
+      <p id="tag-status" role="status"></p>
+      <fieldset id="tag-fields">
+        <label for="tag-select">Registered tag</label>
+        <select id="tag-select"></select>
+        <p id="tag-description"></p>
+        <p id="tag-aliases"></p>
+        <p id="tag-usage"></p>
+        <label for="tag-action">Tag action</label>
+        <select id="tag-action">
+          <option value="create">Create tag</option>
+          <option value="alias">Add alias</option>
+          <option value="rename">Preview rename</option>
+          <option value="merge">Preview merge</option>
+          <option value="remove">Preview removal</option>
+        </select>
+        <label id="tag-name-label" for="tag-name">New tag name</label>
+        <input id="tag-name" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="lowercase-tag">
+        <label id="tag-value-label" for="tag-value">Description</label>
+        <input id="tag-value" maxlength="512">
+        <label id="tag-target-label" for="tag-target">Destination tag</label>
+        <select id="tag-target"></select>
+        <button id="tag-submit" type="submit">Create tag</button>
+      </fieldset>
+      <div id="tag-results" role="region" aria-label="Tag preview results" tabindex="0" hidden></div>
+      <div class="dialog-actions">
+        <button id="tag-close" type="submit" formmethod="dialog" formnovalidate>Close</button>
       </div>
     </form>
   </dialog>

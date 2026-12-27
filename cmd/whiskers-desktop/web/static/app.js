@@ -1,5 +1,6 @@
 import { Call } from "/wails/runtime.js";
 import { bookmarkChanges } from "./edit-draft.mjs";
+import "./tag-manager.mjs";
 
 /* bm web ui — vanilla JS. No framework, no build step.
  * Single IIFE; module-scope `state` holds everything. */
@@ -1041,6 +1042,7 @@ import { bookmarkChanges } from "./edit-draft.mjs";
         await Call.ByName("main.BookmarkView.FilingOptions");
         state.canFileCapture = true;
         els.addBookmark.hidden = false;
+        $("manage-tags").hidden = false;
       } catch (error) {
         report(error.message);
       }

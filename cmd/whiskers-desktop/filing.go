@@ -39,6 +39,22 @@ func (v *BookmarkView) MoveToCollection(ctx context.Context, path, revision, col
 	return err
 }
 
+func (v *BookmarkView) ListTags(ctx context.Context) (json.RawMessage, error) {
+	query := url.Values{"vault": {v.vault}}
+	return v.desktopRequest(ctx, http.MethodGet, "tags?"+query.Encode(), nil)
+}
+
+func (v *BookmarkView) PreviewTag(ctx context.Context, action, name, target string) (json.RawMessage, error) {
+	query := url.Values{"vault": {v.vault}, "action": {action}, "name": {name}, "target": {target}}
+	return v.desktopRequest(ctx, http.MethodGet, "tags?"+query.Encode(), nil)
+}
+
+func (v *BookmarkView) AddTag(ctx context.Context, action, name, value, revision string) (json.RawMessage, error) {
+	return v.desktopRequest(ctx, http.MethodPost, "tags", map[string]string{
+		"vault": v.vault, "action": action, "name": name, "value": value, "revision": revision,
+	})
+}
+
 func (v *BookmarkView) PreviewCollectionMerge(ctx context.Context, from, to string) (json.RawMessage, error) {
 	query := url.Values{"vault": {v.vault}, "from": {from}, "to": {to}}
 	return v.desktopRequest(ctx, http.MethodGet, "collection-merge?"+query.Encode(), nil)

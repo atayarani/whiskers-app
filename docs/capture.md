@@ -164,6 +164,14 @@ The preview separates bookmark moves from filename collisions. It shows the curr
 
 This preview cannot apply a merge. No files change when you open or close it.
 
+## Manage tags in the desktop demo
+
+In a managed test vault, select **Manage tags…**. Select a registered tag to see its aliases and usage counts. Each count includes records with an exact match for the tag name in that field. Trash and failed records are not included.
+
+Use **Create tag** to add a lowercase tag name and a description. Use **Add alias** to add another label for a registered tag. These actions change only `tags.yaml`. The companion rejects duplicate names and aliases. If the registry changes before you save, close the dialog and review the current tags.
+
+Select **Preview rename**, **Preview merge**, or **Preview removal** to compare the current and proposed values. The preview lists changes to `tags.yaml`, bookmark tags, pending proposals, and inbox hints. Renaming keeps the tag description and aliases. Merging shows the source name and aliases on the destination entry. The previews cannot apply changes.
+
 ## Desktop write contract
 
 The portable Finder app can browse with its one-shot snapshot helper. The helper does not need a network listener or a token. Keep that read path independent of the companion service.
