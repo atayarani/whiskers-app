@@ -50,7 +50,7 @@ func requireBearer(w http.ResponseWriter, r *http.Request, token string) bool {
 	return false
 }
 
-func captureHandler(vault *testVault, token string) http.HandlerFunc {
+func captureHandler(vault *companionVault, token string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
@@ -103,8 +103,8 @@ func captureHandler(vault *testVault, token string) http.HandlerFunc {
 	}
 }
 
-func (v *testVault) capture(input captureRequest, source string) (captureResult, error) {
-	data, err := v.list()
+func (v *companionVault) capture(input captureRequest, source string) (captureResult, error) {
+	data, err := v.List()
 	if err != nil {
 		return captureResult{}, err
 	}

@@ -1,4 +1,5 @@
-package main
+// Package vault reads Whiskers Markdown vaults.
+package vault
 
 import (
 	"crypto/sha256"
@@ -12,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"gopkg.in/yaml.v3"
 )
@@ -24,27 +24,27 @@ const (
 
 var errMalformedBookmark = errors.New("malformed bookmark")
 
-type testVault struct {
+// Vault is an open Markdown vault rooted at a checked directory.
+type Vault struct {
 	*os.Root
-	// This lock covers one companion process. Use a vault lock before supporting multiple writers.
-	mu sync.Mutex
 }
 
-func openTestVault(dir string) (*testVault, error) {
+// OpenTest requires the test fixture marker.
+func OpenTest(dir string) (*Vault, error) {
 	return openVault(dir, testMarker)
 }
 
-func openConfiguredVault(test, live string) (*testVault, error) {
-	if test != "" && live == "" {
-		return openTestVault(test)
-	}
-	if live != "" && test == "" {
-		return openVault(live, liveMarker)
-	}
-	return nil, errors.New("pass exactly one of -test-vault or -live-vault")
+// OpenLive requires the live vault marker.
+func OpenLive(dir string) (*Vault, error) {
+	return openVault(dir, liveMarker)
 }
 
-func openVault(dir, expectedMarker string) (*testVault, error) {
+// OpenSnapshot accepts either known marker for the one-shot reader.
+func OpenSnapshot(dir string) (*Vault, error) {
+	return openVault(dir, "")
+}
+
+func openVault(dir, expectedMarker string) (*Vault, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("pass an absolute vault path")
 	}
@@ -70,7 +70,7 @@ func openVault(dir, expectedMarker string) (*testVault, error) {
 		}
 		return nil, fmt.Errorf("select a vault with the marker %q and an existing _inbox directory", expectedMarker)
 	}
-	return &testVault{Root: root}, nil
+	return &Vault{Root: root}, nil
 }
 
 type bookmarkTags []string
@@ -89,7 +89,7 @@ func (tags *bookmarkTags) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-type bookmark struct {
+type Bookmark struct {
 	Kind               string       `json:"kind" yaml:"-"`
 	URL                string       `json:"url" yaml:"url"`
 	Title              string       `json:"title" yaml:"title"`
@@ -109,7 +109,7 @@ type bookmark struct {
 	TrashedAt          string       `json:"-" yaml:"trashed_at"`
 }
 
-type collection struct {
+type Collection struct {
 	Name  string `json:"name"`
 	Kind  string `json:"kind"`
 	Count int    `json:"count"`
@@ -125,21 +125,22 @@ type hostCount struct {
 	Count int    `json:"count"`
 }
 
-type snapshot struct {
+type Snapshot struct {
 	Vault       string         `json:"vault"`
-	Bookmarks   []bookmark     `json:"bookmarks"`
-	Collections []collection   `json:"collections"`
+	Bookmarks   []Bookmark     `json:"bookmarks"`
+	Collections []Collection   `json:"collections"`
 	Tags        []tagCount     `json:"tags"`
 	Hosts       []hostCount    `json:"hosts"`
 	Totals      map[string]int `json:"totals"`
 }
 
-func (v *testVault) list() (snapshot, error) {
+// List returns a snapshot without changing vault files.
+func (v *Vault) List() (Snapshot, error) {
 	tree := v.FS()
-	data := snapshot{
+	data := Snapshot{
 		Vault:       v.Name(),
-		Bookmarks:   []bookmark{},
-		Collections: []collection{},
+		Bookmarks:   []Bookmark{},
+		Collections: []Collection{},
 		Tags:        []tagCount{},
 		Hosts:       []hostCount{},
 	}
@@ -150,7 +151,7 @@ func (v *testVault) list() (snapshot, error) {
 		if err != nil {
 			return err
 		}
-		item := collection{Name: dir, Kind: "user"}
+		item := Collection{Name: dir, Kind: "user"}
 		if kind != "filed" || dir == "_broken" || dir == "_unsorted" {
 			item.Kind = "system"
 		}
@@ -201,24 +202,24 @@ func (v *testVault) list() (snapshot, error) {
 		return nil
 	})
 	if err != nil {
-		return snapshot{}, err
+		return Snapshot{}, err
 	}
 	collections := len(data.Collections)
 	for _, dir := range []string{"_unsorted", "_broken"} {
 		if err := addCollection(dir, "filed"); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return snapshot{}, err
+			return Snapshot{}, err
 		}
 	}
 	filed := len(data.Bookmarks)
 	if err := addCollection("_inbox", "inbox"); err != nil {
-		return snapshot{}, err
+		return Snapshot{}, err
 	}
 
 	inbox := len(data.Bookmarks) - filed
 	if err := addCollection("_trash", "trash"); errors.Is(err, fs.ErrNotExist) {
-		data.Collections = append(data.Collections, collection{Name: "_trash", Kind: "system"})
+		data.Collections = append(data.Collections, Collection{Name: "_trash", Kind: "system"})
 	} else if err != nil {
-		return snapshot{}, err
+		return Snapshot{}, err
 	}
 
 	for tag, count := range tagCounts {
@@ -246,41 +247,42 @@ func (v *testVault) list() (snapshot, error) {
 	return data, nil
 }
 
-func revision(raw []byte) string {
+// Revision identifies the exact bytes of a bookmark record.
+func Revision(raw []byte) string {
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }
 
-func readBookmark(tree fs.FS, name, dir, kind string) (bookmark, error) {
+func readBookmark(tree fs.FS, name, dir, kind string) (Bookmark, error) {
 	raw, err := fs.ReadFile(tree, name)
 	if err != nil {
-		return bookmark{}, err
+		return Bookmark{}, err
 	}
 	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	text, ok := strings.CutPrefix(text, "---\n")
 	if !ok {
-		return bookmark{}, nil
+		return Bookmark{}, nil
 	}
 	header, body, ok := strings.Cut(text+"\n", "\n---\n")
 	if !ok {
-		return bookmark{}, errMalformedBookmark
+		return Bookmark{}, errMalformedBookmark
 	}
-	var b bookmark
+	var b Bookmark
 	if err := yaml.Unmarshal([]byte(header), &b); err == nil {
-		b.Revision = revision(raw)
+		b.Revision = Revision(raw)
 	} else {
-		b = bookmark{}
+		b = Bookmark{}
 		header, ok = quoteLegacyTitle(header)
 		if !ok || yaml.Unmarshal([]byte(header), &b) != nil {
-			return bookmark{}, errMalformedBookmark
+			return Bookmark{}, errMalformedBookmark
 		}
 	}
 	b.Kind, b.Collection, b.Path = kind, dir, name
 	if b.URL == "" {
-		return bookmark{}, nil
+		return Bookmark{}, nil
 	}
 	link, err := url.Parse(b.URL)
 	if err != nil || link.Hostname() == "" || (link.Scheme != "http" && link.Scheme != "https") {
-		return bookmark{}, errMalformedBookmark
+		return Bookmark{}, errMalformedBookmark
 	}
 	b.Host = strings.TrimPrefix(strings.ToLower(link.Hostname()), "www.")
 	if kind == "inbox" {

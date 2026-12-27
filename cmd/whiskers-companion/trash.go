@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/atayarani/whiskers/internal/vault"
 )
 
 var (
@@ -31,7 +33,7 @@ type moveRequest struct {
 	Revision string `json:"revision"`
 }
 
-func (v *testVault) handleMove(w http.ResponseWriter, r *http.Request, token string) {
+func (v *companionVault) handleMove(w http.ResponseWriter, r *http.Request, token string) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -71,12 +73,12 @@ func (v *testVault) handleMove(w http.ResponseWriter, r *http.Request, token str
 	}
 }
 
-func (v *testVault) move(request moveRequest, restore bool) error {
-	data, err := v.list()
+func (v *companionVault) move(request moveRequest, restore bool) error {
+	data, err := v.List()
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(data.Bookmarks, func(b bookmark) bool { return b.Path == request.Path })
+	i := slices.IndexFunc(data.Bookmarks, func(b vault.Bookmark) bool { return b.Path == request.Path })
 	if i < 0 {
 		return errMoveConflict
 	}
@@ -87,7 +89,7 @@ func (v *testVault) move(request moveRequest, restore bool) error {
 	dir := "_trash"
 	if restore {
 		dir = b.TrashedFrom
-		if !slices.ContainsFunc(data.Collections, func(c collection) bool {
+		if !slices.ContainsFunc(data.Collections, func(c vault.Collection) bool {
 			return c.Name == dir && (c.Kind == "user" || dir == "_inbox")
 		}) {
 			return errMoveConflict
@@ -111,7 +113,7 @@ func (v *testVault) move(request moveRequest, restore bool) error {
 }
 
 // Stage the original before publication. A failed move puts it back without overwriting another file.
-func (v *testVault) moveFile(b bookmark, destination string, restore bool) (err error) {
+func (v *companionVault) moveFile(b vault.Bookmark, destination string, restore bool) (err error) {
 	if _, err := v.Lstat(destination); !errors.Is(err, fs.ErrNotExist) {
 		if err == nil {
 			return errMoveConflict
@@ -150,7 +152,7 @@ func (v *testVault) moveFile(b bookmark, destination string, restore bool) (err 
 	if err != nil {
 		return err
 	}
-	if revision(raw) != b.Revision {
+	if vault.Revision(raw) != b.Revision {
 		return errMoveConflict
 	}
 	updated, err := updateTrashFields(raw, b.Collection, restore)

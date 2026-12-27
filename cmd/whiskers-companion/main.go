@@ -7,10 +7,35 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/atayarani/desktop-kit/companion"
+	"github.com/atayarani/whiskers/internal/vault"
 )
+
+type companionVault struct {
+	*vault.Vault
+	// This lock covers one companion process. Use a vault lock before supporting multiple writers.
+	mu sync.Mutex
+}
+
+func openConfiguredVault(test, live string) (*companionVault, error) {
+	var root *vault.Vault
+	var err error
+	switch {
+	case test != "" && live == "":
+		root, err = vault.OpenTest(test)
+	case live != "" && test == "":
+		root, err = vault.OpenLive(live)
+	default:
+		return nil, fmt.Errorf("pass exactly one of -test-vault or -live-vault")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &companionVault{Vault: root}, nil
+}
 
 func main() {
 	test := flag.String("test-vault", "", "absolute path of a synthetic Whiskers vault")
@@ -26,12 +51,12 @@ func main() {
 		if flag.NFlag() != 1 {
 			log.Fatal("-snapshot-vault must be used alone")
 		}
-		vault, err := openVault(*snapshotVault, "")
+		root, err := vault.OpenSnapshot(*snapshotVault)
 		if err != nil {
 			log.Fatal(err)
 		}
-		defer vault.Close()
-		data, err := vault.list()
+		defer root.Close()
+		data, err := root.List()
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -54,7 +79,7 @@ func main() {
 	}
 }
 
-func run(vault *testVault, port int, token, origin, desktopToken string) error {
+func run(vault *companionVault, port int, token, origin, desktopToken string) error {
 	if desktopToken != "" && (!validCaptureToken(desktopToken) || desktopToken == token) {
 		return fmt.Errorf("WHISKERS_DESKTOP_TOKEN must contain 64 hex characters and differ from the capture token")
 	}
@@ -80,7 +105,7 @@ func run(vault *testVault, port int, token, origin, desktopToken string) error {
 	return server.Serve(listener)
 }
 
-func bookmarksHandler(vault *testVault, address, token, captureOrigin, desktopToken string) http.HandlerFunc {
+func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desktopToken string) http.HandlerFunc {
 	capture := captureHandler(vault, token)
 	return func(w http.ResponseWriter, r *http.Request) {
 		captureRoute := r.URL.Path == "/v1/captures" && token != ""
@@ -109,7 +134,7 @@ func bookmarksHandler(vault *testVault, address, token, captureOrigin, desktopTo
 			return
 		}
 		vault.mu.Lock()
-		data, err := vault.list()
+		data, err := vault.List()
 		vault.mu.Unlock()
 		if err != nil {
 			log.Printf("list vault: %v", err)

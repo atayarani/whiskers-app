@@ -1,25 +1,35 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	vaultcore "github.com/atayarani/whiskers/internal/vault"
 )
 
 func TestReadOnlyCompanion(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
 		"AGENTS.md":               testMarker + "\n",
-		"guides/nested/README.md": "# Guides\n\nSample references.\n",
+		"README.md":               "# Vault root, not a collection\n",
+		"root.md":                 "---\nurl: https://docs.example/root\n---\n",
+		"guides/README.md":        "# Guides\n\nGeneral guides.\n",
+		"guides/overview.md":      "---\nurl: https://docs.example/overview\n---\n",
+		"guides/nested/README.md": "# References\n\nSample references.\n",
 		"guides/nested/guide.md":  "---\nurl: https://docs.example/guide\ntitle: \"Guide: a sample\"\ntags: [reference]\n---\nManaged blurb.\n\n<!-- /llm-managed -->\nPrivate notes.\n",
 		"_inbox/capture.md":       "---\nurl: https://docs.example/pending\ntitle: Pending\nsource: bookmarklet\n---",
 		"_inbox/CONTEXT.md":       "# Inbox docs\n",
 		"_archive/README.md":      "# Not a collection\n",
+		"_archive/archived.md":    "---\nurl: https://docs.example/archived\n---\n",
 	}
 	write := func(dir, name, value string) {
 		t.Helper()
@@ -37,14 +47,14 @@ func TestReadOnlyCompanion(t *testing.T) {
 	other := t.TempDir()
 	write(other, "AGENTS.md", "# Bookmarks Vault — not a test fixture\n")
 	write(other, "_inbox/outside.md", files["_inbox/capture.md"])
-	if vault, err := openTestVault(other); err == nil {
+	if vault, err := openConfiguredVault(other, ""); err == nil {
 		vault.Close()
 		t.Fatal("accepted a vault without the test marker")
 	}
 	if err := os.Symlink(filepath.Join(other, "_inbox/outside.md"), filepath.Join(dir, "_inbox/linked.md")); err != nil {
 		t.Fatal(err)
 	}
-	vault, err := openTestVault(dir)
+	vault, err := openConfiguredVault(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,17 +69,45 @@ func TestReadOnlyCompanion(t *testing.T) {
 		return rec
 	}
 	rec := request(http.MethodGet, host, "/bookmarks.json")
-	var data snapshot
+	var data vaultcore.Snapshot
 	if err := json.Unmarshal(rec.Body.Bytes(), &data); rec.Code != 200 || err != nil {
 		t.Fatalf("list returned %d: %v", rec.Code, err)
 	}
-	if len(data.Bookmarks) != 2 || data.Totals["filed"] != 1 || data.Totals["inbox"] != 1 || data.Totals["collections"] != 1 {
+	if len(data.Bookmarks) != 3 || data.Totals["filed"] != 2 || data.Totals["inbox"] != 1 || data.Totals["collections"] != 2 {
 		t.Fatalf("unexpected payload: %+v", data)
 	}
-	filed, inbox := data.Bookmarks[0], data.Bookmarks[1]
-	if filed.Title != "Guide: a sample" || filed.Blurb != "Managed blurb." || filed.Collection != "guides/nested" || len(filed.Tags) != 1 || filed.Tags[0] != "reference" || inbox.Status != "pending" || inbox.Tags == nil {
+	byPath := map[string]vaultcore.Bookmark{}
+	for _, b := range data.Bookmarks {
+		byPath[b.Path] = b
+	}
+	filed, inbox := byPath["guides/nested/guide.md"], byPath["_inbox/capture.md"]
+	if byPath["guides/overview.md"].Collection != "guides" || filed.Title != "Guide: a sample" || filed.Blurb != "Managed blurb." || filed.Collection != "guides/nested" || len(filed.Tags) != 1 || filed.Tags[0] != "reference" || inbox.Status != "pending" || inbox.Tags == nil {
 		t.Fatalf("unexpected records: %+v", data.Bookmarks)
 	}
+	if bytes.Contains(rec.Body.Bytes(), []byte("Private notes.")) {
+		t.Fatal("HTTP snapshot exposed private notes")
+	}
+	t.Run("snapshot helper parity", func(t *testing.T) {
+		helper := filepath.Join(t.TempDir(), "whiskers-companion")
+		build := exec.CommandContext(t.Context(), filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", helper, ".")
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build snapshot helper: %v\n%s", err, out)
+		}
+		cmd := exec.CommandContext(t.Context(), helper, "-snapshot-vault", dir)
+		cmd.Env = []string{}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("read snapshot from helper: %v", err)
+		}
+		if !bytes.Equal(out, rec.Body.Bytes()) {
+			t.Fatalf("helper and HTTP snapshots differ\nhelper: %s\nHTTP: %s", out, rec.Body.Bytes())
+		}
+		for name, want := range files {
+			if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != want {
+				t.Fatalf("read changed %s: %v", name, err)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		method, address, endpoint string
 		status                    int
@@ -94,7 +132,7 @@ func TestCapture(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "_inbox"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	vault, err := openTestVault(dir)
+	vault, err := openConfiguredVault(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +196,7 @@ func TestCapture(t *testing.T) {
 		t.Fatalf("unexpected capture results: %+v", seen)
 	}
 	count(1)
-	data, err := vault.list()
+	data, err := vault.List()
 	if err != nil || len(data.Bookmarks) != 1 {
 		t.Fatalf("could not read saved capture: %+v, %v", data.Bookmarks, err)
 	}
@@ -171,7 +209,7 @@ func TestCapture(t *testing.T) {
 		t.Fatalf("extension capture: HTTP %d, %s", browserResponse.Code, browserResponse.Body)
 	}
 	count(2)
-	data, err = vault.list()
+	data, err = vault.List()
 	if err != nil || len(data.Bookmarks) != 2 {
 		t.Fatalf("browser record not readable: %+v, %v", data.Bookmarks, err)
 	}
@@ -179,5 +217,25 @@ func TestCapture(t *testing.T) {
 		if b.URL == "https://docs.example/browser" && b.Source != "bookmarklet" {
 			t.Fatalf("unexpected source: %+v", b)
 		}
+	}
+
+	const filedPath = "guides/filed.md"
+	const filedRecord = "---\nurl: https://docs.example/filed\n---\n"
+	if err := vault.Mkdir("guides", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"guides/README.md": "# Guides\n", filedPath: filedRecord} {
+		if err := vault.WriteFile(name, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	duplicate := request(`{"url":"https://docs.example/filed"}`, "Bearer "+token, origin)
+	var result captureResult
+	if err := json.Unmarshal(duplicate.Body.Bytes(), &result); err != nil || duplicate.Code != 200 || result.Status != "duplicate" || result.Path != filedPath {
+		t.Fatalf("filed duplicate: HTTP %d, %s (%v)", duplicate.Code, duplicate.Body, err)
+	}
+	count(2)
+	if got, err := fs.ReadFile(vault.FS(), filedPath); err != nil || string(got) != filedRecord {
+		t.Fatalf("duplicate capture changed the filed record: %v", err)
 	}
 }

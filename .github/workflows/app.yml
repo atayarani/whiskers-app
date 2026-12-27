@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'cmd/**'
+      - 'internal/**'
       - 'extension/ghostty.mjs'
       - 'extension/palette.mjs'
       - 'extension/theme_assets.go'
