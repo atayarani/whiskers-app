@@ -4,6 +4,7 @@ const saveButton = document.getElementById("save");
 const tokenInput = document.getElementById("token");
 const statusMessage = document.getElementById("status");
 const urlStatus = document.getElementById("url-status");
+const openBookmark = document.getElementById("open-bookmark");
 const settingsDetails = document.getElementById("settings");
 const pairingStatus = document.getElementById("pairing-status");
 const companionStatus = document.getElementById("companion-status");
@@ -88,9 +89,22 @@ async function refreshCompanionStatus() {
   if (request === companionRequest) companionStatus.textContent = message;
 }
 
+async function bookmarkLink(url) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(url));
+  const hex = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+  return `whiskers-test://bookmark/${hex}`;
+}
+
+function showBookmarkLink(href) {
+  openBookmark.href = href;
+  openBookmark.hidden = !href;
+}
+
 async function refreshURLStatus() {
   const request = ++checkRequest;
+  showBookmarkLink("");
   urlStatus.textContent = "Checking this page…";
+  let href = "";
   let message = "Could not check whether this URL is saved.";
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -108,7 +122,10 @@ async function refreshURLStatus() {
           message = "The test companion rejected this extension origin.";
         } else if (response?.ok) {
           const result = await response.json();
-          if (result?.duplicate === true) message = "Already in the vault.";
+          if (result?.duplicate === true) {
+            message = "Already in the vault.";
+            href = await bookmarkLink(tab.url);
+          }
           if (result?.duplicate === false) message = "Not in the vault.";
         }
       }
@@ -116,7 +133,10 @@ async function refreshURLStatus() {
   } catch {
     // A check failure must not block the Save button.
   }
-  if (request === checkRequest) urlStatus.textContent = message;
+  if (request === checkRequest) {
+    urlStatus.textContent = message;
+    showBookmarkLink(href);
+  }
 }
 
 async function loadCaptureOptions() {
@@ -222,8 +242,10 @@ async function saveActiveTab(details) {
   if (!response.ok) return `Save failed: HTTP ${response.status}.`;
   const result = await response.json().catch(() => null);
   if (result?.status === "saved" || result?.status === "duplicate") {
-    ++checkRequest;
+    const request = ++checkRequest;
     urlStatus.textContent = "Already in the vault.";
+    const href = await bookmarkLink(tab.url).catch(() => "");
+    if (request === checkRequest) showBookmarkLink(href);
   }
   if (result?.status === "saved") {
     if (details) {

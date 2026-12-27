@@ -30,7 +30,7 @@ const output = process.argv[2];
 const files = {
   "manifest.json": JSON.stringify(manifest, null, 2) + "\n",
   "popup.html": read("popup.html").replaceAll("Whiskers Bookmarks (Test)", name).replaceAll("test companion", "Go companion"),
-  "popup.js": read("popup.js").replaceAll("9877", "9876").replaceAll("test companion", "Go companion"),
+  "popup.js": read("popup.js").replaceAll("9877", "9876").replaceAll("test companion", "Go companion").replaceAll("whiskers-test://", "whiskers://"),
   "popup.css": read("popup.css"),
   "ghostty.mjs": read("ghostty.mjs"),
   "palette.mjs": read("palette.mjs"),

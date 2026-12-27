@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	kitclient "github.com/atayarani/desktop-kit/client"
@@ -17,12 +18,13 @@ import (
 const maxBookmarkBytes = 8 << 20
 
 type BookmarkView struct {
-	client   *http.Client
-	base     string
-	vault    string
-	token    string
-	portable *portableReader
-	testMode bool
+	client       *http.Client
+	base         string
+	vault        string
+	token        string
+	portable     *portableReader
+	testMode     bool
+	bookmarkLink atomic.Pointer[string]
 }
 
 func newBookmarkView(base, vault, token string) *BookmarkView {

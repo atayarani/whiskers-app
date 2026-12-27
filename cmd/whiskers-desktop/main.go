@@ -14,6 +14,7 @@ import (
 
 	"github.com/atayarani/whiskers/extension"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed web
@@ -83,10 +84,22 @@ func main() {
 		Assets:   application.AssetOptions{Handler: assets},
 		Mac:      application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 	})
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  title,
 		Width:  1120,
 		Height: 760,
+	})
+	scheme := "whiskers"
+	if *test != "" || target.Port == 9877 {
+		scheme = "whiskers-test"
+	}
+	app.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(event *application.ApplicationEvent) {
+		if digest := bookmarkLinkDigest(scheme, event.Context().URL()); digest != "" {
+			view.bookmarkLink.Store(&digest)
+			window.UnMinimise()
+			window.Focus()
+			app.Event.Emit("bookmark-link")
+		}
 	})
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

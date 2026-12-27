@@ -37,6 +37,10 @@ cat > "$contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>io.github.atayarani.whiskers</string>
   <key>CFBundleName</key><string>Whiskers</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>CFBundleURLSchemes</key><array><string>whiskers</string></array>
+  </dict></array>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>27.0</string>

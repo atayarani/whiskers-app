@@ -87,7 +87,11 @@ Use the Whiskers desktop app to browse your bookmarks:
 
 ### Save with details
 
-The popup checks the current tab’s URL when it opens. It shows whether that exact URL is already in the vault. The check does not save anything. **Save this page** still works with one click if the check fails or is still in progress.
+The popup checks the current tab’s URL when it opens. It shows whether that exact URL is already in the vault. The check does not save anything.
+
+Select **Open in Whiskers** when the popup finds a match. Chrome can ask permission to open the desktop app. The link passes only a SHA-256 URL digest, not the page URL or a bearer token. Whiskers reads its current vault, selects the matching bookmark, and does not edit the vault or open the website. If the portable app asks for a vault, choose the vault that contains the bookmark. The bookmark can also be in the inbox or Trash. The test extension requires a bundled **Whiskers Test** app. Open the updated app from Finder once if Chrome cannot find it.
+
+**Save this page** still works with one click if the check fails or is still in progress.
 
 Select **Save this page** for one-click capture with the current page title. Select **Save with details** to use an optional title, collection hint, tag hints, or private notes. The tag field suggests registered tags as you type. Select **Add** to keep a tag hint, or select **Remove** to discard it. Select **Save details to inbox** to save the capture.
 

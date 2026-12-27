@@ -1,4 +1,4 @@
-import { Call } from "/wails/runtime.js";
+import { Call, Events } from "/wails/runtime.js";
 import { bookmarkChanges } from "./edit-draft.mjs";
 import "./tag-manager.mjs";
 
@@ -143,13 +143,33 @@ import "./tag-manager.mjs";
     }
   }
 
-  async function loadData() {
+  let loadQueue = Promise.resolve();
+  function loadData() {
+    loadQueue = loadQueue.then(refreshData);
+    return loadQueue;
+  }
+
+  async function refreshData() {
     setLoading(true);
     try {
-      const data = await Call.ByName("main.BookmarkView.List");
-      if (data) {
-        state.data = data;
+      const { snapshot, linkedPath } = await Call.ByName("main.BookmarkView.Load");
+      if (snapshot) {
+        state.data = snapshot;
+        const bookmark = linkedPath && snapshot.bookmarks.find(b => b.path === linkedPath);
+        if (bookmark) {
+          state.selectedCollection = bookmark.collection || null;
+          state.selectedTags.clear();
+          state.search = els.search.value = "";
+          state.viz = "list";
+        }
         render();
+        if (linkedPath !== undefined) {
+          $("bookmark-link-status").textContent = bookmark ? "" : "No matching bookmark in this vault.";
+          if (bookmark) {
+            const index = filteredBookmarks().findIndex(b => b.path === bookmark.path);
+            els.list.children[index]?.focus();
+          }
+        }
         await refreshSettings(els.chooseVault.hidden ? "Status: Connected." : "Status: Snapshot loaded.");
       }
     } catch (e) {
@@ -376,7 +396,7 @@ import "./tag-manager.mjs";
       const editButton = state.canFileCapture && b.kind === "filed" && b.revision && !b.trashed_from
         ? `<button class="bookmark-action" type="button" data-edit="${escapeHTML(b.path)}" aria-label="Edit: ${escapeHTML(displayTitle)}">Edit…</button>`
         : "";
-      return `<article class="bm-card${isInbox ? " inbox" : ""}${isTrash ? " trash" : ""}">
+      return `<article tabindex="-1" class="bm-card${isInbox ? " inbox" : ""}${isTrash ? " trash" : ""}">
   <div class="bm-thumb no-host" aria-hidden="true">${escapeHTML((b.host?.[0] || "·").toUpperCase())}</div>
   <div class="bm-body">
     <div class="bm-title">${escapeHTML(displayTitle)}</div>
@@ -1058,7 +1078,7 @@ import "./tag-manager.mjs";
         render();
         els.moveStatus.textContent = `Vault: ${data.vault}`;
         els.moveStatus.hidden = false;
-        await refreshSettings("Status: Snapshot loaded.");
+        await loadData();
       }
     } catch (error) {
       els.moveStatus.textContent = error.message;
@@ -1086,6 +1106,9 @@ import "./tag-manager.mjs";
         report(error.message);
       }
     }
+    Events.On("bookmark-link", () => {
+      if (!canChooseVault || state.data) void loadData();
+    });
     if (!canChooseVault) return loadData();
     els.chooseVault.hidden = false;
     els.refresh.disabled = true;

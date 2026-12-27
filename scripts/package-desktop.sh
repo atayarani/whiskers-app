@@ -6,8 +6,8 @@ if [ "$#" -ne 2 ]; then
   exit 1
 fi
 case "$1" in
-  --test) mode=test; port=9877; name='Whiskers Test'; marker='# Bookmarks Vault — Test Fixture' ;;
-  --live) mode=live; port=9876; name='Whiskers'; marker='# Bookmarks Vault — Agent Contract' ;;
+  --test) mode=test; scheme=whiskers-test; port=9877; name='Whiskers Test'; marker='# Bookmarks Vault — Test Fixture' ;;
+  --live) mode=live; scheme=whiskers; port=9876; name='Whiskers'; marker='# Bookmarks Vault — Agent Contract' ;;
   *) printf 'Select --test or --live.\n' >&2; exit 1 ;;
 esac
 case "$2" in
@@ -42,6 +42,10 @@ cat > "$contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>local.whiskers.$mode</string>
   <key>CFBundleName</key><string>$name</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>CFBundleURLSchemes</key><array><string>$scheme</string></array>
+  </dict></array>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>27.0</string>

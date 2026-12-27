@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
-const { createHash } = require("node:crypto");
+const { createHash, webcrypto } = require("node:crypto");
 const { mkdtempSync, readdirSync, readFileSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
@@ -49,7 +49,7 @@ async function checkPopup(script, port, label) {
     focus() {},
   });
   const controls = Object.fromEntries([
-    "save", "token", "status", "url-status", "settings", "pairing-status", "companion-status",
+    "save", "token", "status", "url-status", "open-bookmark", "settings", "pairing-status", "companion-status",
     "check-companion", "clear-token", "pair", "capture-details", "detailed-save", "save-details",
     "capture-title", "capture-collection", "capture-tag", "capture-tags", "selected-tags", "add-tag",
     "capture-notes", "capture-options-status",
@@ -78,6 +78,7 @@ async function checkPopup(script, port, label) {
     },
     AbortSignal,
     TextEncoder,
+    crypto: webcrypto,
     fetch: async (url, request) => {
       const captureURL = `http://127.0.0.1:${port}/v1/captures`;
       assert.equal(request.headers.Authorization, `Bearer ${token}`);
@@ -129,6 +130,7 @@ async function checkPopup(script, port, label) {
   await controls.save.click();
   assert.equal(controls.status.textContent, "Saved to inbox.");
   assert.equal(controls["url-status"].textContent, "Already in the vault.");
+  assert.equal(controls["open-bookmark"].hidden, false);
   finishCheck();
   await pairAgain;
   delayCheck = null;
@@ -188,6 +190,7 @@ async function checkPopup(script, port, label) {
   assert.equal(controls["companion-status"].textContent, `Companion: Pair the ${label} companion on 127.0.0.1:${port} to check status.`);
   assert.equal(controls["url-status"].textContent, `Pair the ${label} companion to check this page.`);
   assert.equal(controls.status.textContent, "Token removed from this browser profile.");
+  assert.equal(controls["open-bookmark"].hidden, true);
   assert.equal(controls["capture-collection"].disabled, true);
 
   await checkInitialStatus(script, port, label);
@@ -206,7 +209,7 @@ async function checkInitialStatus(script, port, label) {
       focus() {},
     });
     const controls = Object.fromEntries([
-      "save", "token", "status", "url-status", "settings", "pairing-status", "companion-status",
+      "save", "token", "status", "url-status", "open-bookmark", "settings", "pairing-status", "companion-status",
       "check-companion", "clear-token", "pair", "capture-details", "detailed-save", "save-details",
       "capture-title", "capture-collection", "capture-tag", "capture-tags", "selected-tags", "add-tag",
       "capture-notes", "capture-options-status",
@@ -221,6 +224,7 @@ async function checkInitialStatus(script, port, label) {
       },
       AbortSignal,
       TextEncoder,
+      crypto: webcrypto,
       fetch: async (url, request) => {
         requests++;
         return fetchImpl(url, request);
@@ -232,12 +236,18 @@ async function checkInitialStatus(script, port, label) {
 
   const existing = await openPopup({
     fetchImpl: async (url) => {
+      if (url.endsWith("/options")) return Response.json({ collections: [], tags: [] });
       assert.equal(url, `http://127.0.0.1:${port}/v1/captures/check`);
       return Response.json({ duplicate: true });
     },
   });
-  assert.equal(existing.controls["url-status"].textContent, "Already in the vault.");
   assert.equal(existing.requests(), 1);
+  await existing.controls["check-companion"].click();
+  assert.equal(existing.controls["url-status"].textContent, "Already in the vault.");
+  const scheme = port === 9877 ? "whiskers-test" : "whiskers";
+  const digest = createHash("sha256").update(tab.url).digest("hex");
+  assert.equal(existing.controls["open-bookmark"].hidden, false);
+  assert.equal(existing.controls["open-bookmark"].href, `${scheme}://bookmark/${digest}`);
 
   const rejected = await openPopup({ fetchImpl: async () => new Response(null, { status: 401 }) });
   assert.equal(rejected.controls["url-status"].textContent, `The ${label} companion rejected the token.`);
@@ -253,6 +263,7 @@ async function checkInitialStatus(script, port, label) {
 
   const offline = await openPopup({ fetchImpl: async () => { throw new TypeError("offline"); } });
   assert.equal(offline.controls["url-status"].textContent, "Could not check whether this URL is saved.");
+  assert.equal(offline.controls["open-bookmark"].hidden, true);
   offline.controls.settings.open = true;
   await offline.controls.settings.toggle();
   assert.equal(offline.controls["companion-status"].textContent, `Companion: No response from the ${label} companion on 127.0.0.1:${port}.`);
