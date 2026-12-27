@@ -2,8 +2,111 @@ const CAPTURE_URL = "http://127.0.0.1:9877/v1/captures";
 const saveButton = document.getElementById("save");
 const tokenInput = document.getElementById("token");
 const statusMessage = document.getElementById("status");
+const captureDetails = document.getElementById("capture-details");
+const detailsForm = document.getElementById("detailed-save");
+const saveDetails = document.getElementById("save-details");
+const titleInput = document.getElementById("capture-title");
+const collectionInput = document.getElementById("capture-collection");
+const tagInput = document.getElementById("capture-tag");
+const tagOptions = document.getElementById("capture-tags");
+const selectedList = document.getElementById("selected-tags");
+const addTagButton = document.getElementById("add-tag");
+const notesInput = document.getElementById("capture-notes");
+const optionsStatus = document.getElementById("capture-options-status");
+const selectedTags = new Set();
+let availableTags = [];
+let optionsRequest = 0;
 
-async function saveActiveTab() {
+function captureFetch(url, token, body) {
+  return fetch(url, {
+    method: body === undefined ? "GET" : "POST",
+    headers: body === undefined ? { Authorization: `Bearer ${token}` }
+      : { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body,
+    redirect: "error",
+    credentials: "omit",
+    signal: AbortSignal.timeout(8_000),
+  }).catch(() => null);
+}
+
+async function loadCaptureOptions() {
+  const request = ++optionsRequest;
+  optionsStatus.textContent = "Loading collection and tag hints…";
+  try {
+    const { captureToken } = await chrome.storage.local.get("captureToken");
+    const response = captureToken ? await captureFetch(`${CAPTURE_URL}/options`, captureToken) : null;
+    if (request !== optionsRequest) return;
+    if (!captureToken || response?.status === 401) {
+      optionsStatus.textContent = "Pair the test companion to load hints.";
+      return;
+    }
+    const options = response?.ok ? await response.json() : null;
+    if (request !== optionsRequest) return;
+    if (!Array.isArray(options?.collections) || !Array.isArray(options?.tags)) {
+      optionsStatus.textContent = "Hints unavailable. You can still save a title and notes.";
+      return;
+    }
+    const previous = collectionInput.value;
+    collectionInput.replaceChildren(new Option("No collection hint", ""), ...options.collections.map(name => new Option(name, name)));
+    if (options.collections.includes(previous)) collectionInput.value = previous;
+    availableTags = options.tags;
+    renderTags();
+    collectionInput.disabled = tagInput.disabled = addTagButton.disabled = false;
+    optionsStatus.textContent = previous && !options.collections.includes(previous) ? "The previous collection is no longer available." : "";
+  } catch {
+    if (request === optionsRequest) optionsStatus.textContent = "Could not load collection and tag hints.";
+  }
+}
+
+function renderTags() {
+  tagOptions.replaceChildren(...availableTags.filter(name => !selectedTags.has(name)).map(name => new Option(name, name)));
+  selectedList.replaceChildren();
+  for (const name of selectedTags) {
+    const item = document.createElement("li");
+    item.textContent = name;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove tag ${name}`);
+    remove.addEventListener("click", () => {
+      selectedTags.delete(name);
+      renderTags();
+      tagInput.focus();
+    });
+    item.append(remove);
+    selectedList.append(item);
+  }
+  selectedList.hidden = selectedTags.size === 0;
+}
+
+function addTag() {
+  const value = tagInput.value.trim();
+  if (!value) return true;
+  const tag = availableTags.includes(value) ? value : availableTags.find(name => name.toLowerCase() === value.toLowerCase());
+  if (!tag) {
+    optionsStatus.textContent = "Choose a registered tag from the suggestions.";
+    tagInput.focus();
+    return false;
+  }
+  selectedTags.add(tag);
+  tagInput.value = "";
+  optionsStatus.textContent = "";
+  renderTags();
+  return true;
+}
+
+captureDetails.addEventListener("toggle", () => {
+  if (captureDetails.open) return loadCaptureOptions();
+});
+addTagButton.addEventListener("click", addTag);
+tagInput.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.isComposing && tagInput.value) {
+    event.preventDefault();
+    addTag();
+  }
+});
+
+async function saveActiveTab(details) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!/^https?:\/\//i.test(tab?.url ?? "")) {
     return "Switch to an HTTP or HTTPS page to save it.";
@@ -11,36 +114,54 @@ async function saveActiveTab() {
   const { captureToken } = await chrome.storage.local.get("captureToken");
   if (!captureToken) return "Pair the test companion first.";
 
-  const response = await fetch(CAPTURE_URL, {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${captureToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ url: tab.url, title: tab.title ?? "" }),
-    redirect: "error",
-    credentials: "omit",
-    signal: AbortSignal.timeout(8_000),
-  }).catch(() => null);
+  const payload = { url: tab.url, title: details?.title || (tab.title ?? "") };
+  if (details?.collection) payload.collection = details.collection;
+  if (details?.tags.length) payload.tags = details.tags;
+  if (details?.notes) payload.notes = details.notes;
+  const body = JSON.stringify(payload);
+  if (details) {
+    const encoder = new TextEncoder();
+    if (encoder.encode(details.notes).length > 4096) return "Use at most 4096 bytes of notes.";
+    if (encoder.encode(body).length > 8192) return "The capture is too large. Shorten the title or notes.";
+  }
+  const response = await captureFetch(CAPTURE_URL, captureToken, body);
   if (!response) return "No response from the test companion on port 9877.";
   if (response.status === 401) return "The test companion rejected the token. Pair it again.";
+  if (details && response.status === 409) return "A collection or tag hint is no longer available. Reopen the details and review your choices.";
   if (!response.ok) return `Save failed: HTTP ${response.status}.`;
   const result = await response.json().catch(() => null);
-  if (result?.status === "saved") return "Saved to inbox.";
+  if (result?.status === "saved") {
+    if (details) {
+      detailsForm.reset();
+      selectedTags.clear();
+      renderTags();
+    }
+    return "Saved to inbox.";
+  }
   if (result?.status === "duplicate") return "This URL is already in the vault.";
   return "Unexpected response from the test companion.";
 }
 
-saveButton.addEventListener("click", async () => {
-  saveButton.disabled = true;
+async function save(details) {
+  if (saveButton.disabled) return;
+  saveButton.disabled = saveDetails.disabled = true;
+  if (details) detailsForm.inert = true;
   statusMessage.textContent = "Saving…";
   try {
-    statusMessage.textContent = await saveActiveTab();
+    statusMessage.textContent = await saveActiveTab(details);
   } catch {
     statusMessage.textContent = "Could not read the active tab or pairing settings.";
   } finally {
-    saveButton.disabled = false;
+    saveButton.disabled = saveDetails.disabled = false;
+    if (details) detailsForm.inert = false;
   }
+}
+
+saveButton.addEventListener("click", () => save());
+detailsForm.addEventListener("submit", event => {
+  event.preventDefault();
+  if (!addTag()) return;
+  return save({ title: titleInput.value.trim(), collection: collectionInput.value, tags: [...selectedTags], notes: notesInput.value });
 });
 
 document.getElementById("pair").addEventListener("submit", async (event) => {
@@ -54,6 +175,7 @@ document.getElementById("pair").addEventListener("submit", async (event) => {
     await chrome.storage.local.set({ captureToken });
     tokenInput.value = "";
     statusMessage.textContent = "Token saved in this browser profile.";
+    if (captureDetails.open) await loadCaptureOptions();
   } catch {
     statusMessage.textContent = "Could not save the token.";
   }

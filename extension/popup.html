@@ -10,6 +10,29 @@
 <body>
   <h1>Whiskers Bookmarks (Test)</h1>
   <button id="save" type="button">Save this page</button>
+  <details id="capture-details">
+    <summary>Save with details</summary>
+    <form id="detailed-save">
+      <label for="capture-title">Title</label>
+      <input id="capture-title" type="text" placeholder="Use the page title">
+      <label for="capture-collection">Collection hint</label>
+      <select id="capture-collection" disabled>
+        <option value="">No collection hint</option>
+      </select>
+      <label for="capture-tag">Tag hints</label>
+      <div class="tag-entry">
+        <input id="capture-tag" type="text" list="capture-tags" autocomplete="off" disabled>
+        <datalist id="capture-tags"></datalist>
+        <button id="add-tag" type="button" disabled>Add</button>
+      </div>
+      <ul id="selected-tags" aria-label="Selected tag hints" hidden></ul>
+      <p id="capture-options-status" role="status"></p>
+      <label for="capture-notes">Private notes</label>
+      <textarea id="capture-notes" rows="3" maxlength="4096"></textarea>
+      <p class="capture-hint">Saves to the inbox. Use the collection and tags as filing hints.</p>
+      <button id="save-details" type="submit">Save details to inbox</button>
+    </form>
+  </details>
   <details>
     <summary>Pair test companion</summary>
     <form id="pair">

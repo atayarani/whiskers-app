@@ -59,7 +59,7 @@ func (v *companionVault) handleDesktopFiling(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		v.mu.Lock()
-		result, err := v.Capture(input.URL, input.Title, "cli")
+		result, err := v.Capture(vault.CaptureInput{URL: input.URL, Title: input.Title}, "cli")
 		v.mu.Unlock()
 		status := http.StatusOK
 		if result.Status == "saved" {

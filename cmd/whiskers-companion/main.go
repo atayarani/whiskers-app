@@ -136,13 +136,18 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 	capture := captureHandler(vault, token)
 	return func(w http.ResponseWriter, r *http.Request) {
 		captureRoute := r.URL.Path == "/v1/captures" && token != ""
+		captureOptions := r.URL.Path == "/v1/captures/options" && token != ""
 		origin := r.Header.Get("Origin")
-		if r.Host != address || (origin != "" && (!captureRoute || origin != captureOrigin)) {
+		if r.Host != address || (origin != "" && ((!captureRoute && !captureOptions) || origin != captureOrigin)) {
 			http.Error(w, "only local app requests are accepted", http.StatusForbidden)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if captureOptions {
+			vault.handleCaptureOptions(w, r, token)
+			return
+		}
 		if captureRoute {
 			capture(w, r)
 			return

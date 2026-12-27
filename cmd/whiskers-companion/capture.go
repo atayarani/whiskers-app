@@ -35,6 +35,29 @@ func requireBearer(w http.ResponseWriter, r *http.Request, token string) bool {
 	return false
 }
 
+func (v *companionVault) handleCaptureOptions(w http.ResponseWriter, r *http.Request, token string) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireBearer(w, r, token) {
+		return
+	}
+	v.mu.Lock()
+	options, err := v.FilingOptions()
+	v.mu.Unlock()
+	if err != nil {
+		log.Printf("capture options could not be read: %v", err)
+		http.Error(w, "could not read capture options", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(options); err != nil {
+		log.Printf("send capture options: %v", err)
+	}
+}
+
 func captureHandler(v *companionVault, token string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -50,7 +73,7 @@ func captureHandler(v *companionVault, token string) http.HandlerFunc {
 			http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
 			return
 		}
-		var input captureRequest
+		var input vault.CaptureInput
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&input); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
@@ -62,10 +85,14 @@ func captureHandler(v *companionVault, token string) http.HandlerFunc {
 			source = "bookmarklet"
 		}
 		v.mu.Lock()
-		result, err := v.Capture(input.URL, input.Title, source)
+		result, err := v.Capture(input, source)
 		v.mu.Unlock()
-		if errors.Is(err, vault.ErrInvalidCaptureURL) {
-			http.Error(w, vault.ErrInvalidCaptureURL.Error(), http.StatusBadRequest)
+		if errors.Is(err, vault.ErrInvalidCaptureURL) || errors.Is(err, vault.ErrCaptureNotes) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if errors.Is(err, vault.ErrFilingOptions) {
+			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 		if err != nil {

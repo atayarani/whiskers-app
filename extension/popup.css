@@ -9,7 +9,7 @@
 :root[data-ghostty="light"] { color-scheme: light; }
 :root[data-ghostty="dark"] { color-scheme: dark; }
 
-:root[data-ghostty] :is(button, input:not([type="file"])) {
+:root[data-ghostty] :is(button, select, textarea, input:not([type="file"])) {
   color: inherit;
   background: color-mix(in srgb, var(--ghostty-background), var(--ghostty-foreground) 10%);
   border: 1px solid var(--ghostty-accent);
@@ -54,3 +54,16 @@ form {
   gap: 6px;
   margin-top: 8px;
 }
+
+#detailed-save :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+}
+.tag-entry { display: flex; gap: 4px; }
+.tag-entry input { flex: 1; }
+#selected-tags { margin: 0; padding-left: 1.3em; }
+#selected-tags li { margin: 4px 0; overflow-wrap: anywhere; }
+#selected-tags button { margin-left: 4px; padding: 1px 4px; }
+#capture-options-status, .capture-hint { margin: 0; overflow-wrap: anywhere; }
+#capture-options-status:empty { display: none; }
