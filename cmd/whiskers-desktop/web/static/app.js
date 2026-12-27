@@ -541,6 +541,7 @@ import "./tag-manager.mjs";
 
   function render() {
     if (!state.data) return;
+    $("preview-raindrop").hidden = false;
     renderTotals();
     renderSortToggle();
     renderHierarchy();
@@ -552,6 +553,53 @@ import "./tag-manager.mjs";
   // ---------- event wiring ----------
 
   els.refresh.addEventListener("click", loadData);
+
+  const raindropDialog = $("raindrop-dialog");
+  const raindropFile = $("raindrop-file");
+  $("preview-raindrop").addEventListener("click", () => {
+    raindropFile.value = "";
+    $("raindrop-status").textContent = "";
+    $("raindrop-results").hidden = true;
+    $("raindrop-rows").replaceChildren();
+    raindropDialog.showModal();
+  });
+
+  raindropFile.addEventListener("change", async () => {
+    const [file] = raindropFile.files;
+    if (!file) return;
+    const status = $("raindrop-status");
+    const results = $("raindrop-results");
+    const entries = $("raindrop-rows");
+    const isCurrent = () => raindropDialog.open && raindropFile.files[0] === file;
+    results.hidden = true;
+    entries.replaceChildren();
+    status.textContent = "Reading the export…";
+    try {
+      if (file.size > 8 * 1024 * 1024) throw new Error("The export exceeds 8 MiB.");
+      const source = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      if (!isCurrent()) return;
+      const rows = await Call.ByName("main.BookmarkView.PreviewRaindrop", source);
+      if (!isCurrent()) return;
+      const counts = { new: 0, duplicate: 0, invalid: 0, skipped: 0 };
+      const table = document.createDocumentFragment();
+      for (const row of rows) {
+        counts[row.status]++;
+        const tr = table.appendChild(document.createElement("tr"));
+        for (const lines of [
+          [row.status, row.reason],
+          [row.title || "Untitled", row.url],
+          [row.collection, row.tags?.join(", "), row.captured],
+        ]) {
+          tr.insertCell().textContent = lines.filter(Boolean).join("\n");
+        }
+      }
+      entries.append(table);
+      results.hidden = rows.length === 0;
+      status.textContent = Object.entries(counts).map(([label, count]) => `${count} ${label}`).join(" · ");
+    } catch (error) {
+      if (isCurrent()) status.textContent = `Could not preview the export: ${error.message}`;
+    }
+  });
 
   els.sortToggle.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-sort]");

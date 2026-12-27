@@ -18,6 +18,7 @@
       <button id="choose-vault" type="button" hidden>Choose vault…</button>
       <button id="add-bookmark" type="button" hidden>Add bookmark…</button>
       <button id="manage-tags" type="button" hidden>Manage tags…</button>
+      <button id="preview-raindrop" type="button" hidden>Preview Raindrop import…</button>
       <details id="settings" class="settings">
         <summary>Settings</summary>
         <p id="settings-mode"></p>
@@ -59,6 +60,22 @@
       <section class="bookmark-list" id="bookmark-list" aria-live="polite"></section>
     </main>
   </div>
+  <dialog id="raindrop-dialog" class="write-dialog" aria-labelledby="raindrop-heading">
+    <form method="dialog">
+      <h2 id="raindrop-heading">Preview Raindrop import</h2>
+      <p>This preview does not change the vault.</p>
+      <label for="raindrop-file">Raindrop HTML export</label>
+      <input id="raindrop-file" type="file" accept=".html,.htm,text/html" autofocus>
+      <p id="raindrop-status" role="status"></p>
+      <div id="raindrop-results" role="region" aria-label="Import preview entries" tabindex="0" hidden>
+        <table>
+          <thead><tr><th scope="col">Status</th><th scope="col">Bookmark</th><th scope="col">Import hints</th></tr></thead>
+          <tbody id="raindrop-rows"></tbody>
+        </table>
+      </div>
+      <div class="dialog-actions"><button type="submit">Close</button></div>
+    </form>
+  </dialog>
   <dialog id="capture-dialog" aria-labelledby="capture-heading">
     <form id="capture-form">
       <h2 id="capture-heading">Add to inbox</h2>

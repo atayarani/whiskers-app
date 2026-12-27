@@ -163,6 +163,14 @@ git push origin app-v0.1.0
 
 Push only the tag for the component you want to release. The Chrome manifest version is separate from the Git tag. An extension tag does not publish to the Chrome Web Store.
 
+## Preview a Raindrop import
+
+1. Open a vault in Whiskers.
+2. Select **Preview Raindrop import…** in the sidebar.
+3. Choose a Raindrop HTML export in Netscape bookmark format.
+
+The preview shows new, duplicate, invalid, and skipped entries. It compares exact URLs with the current vault snapshot and with earlier entries in the export. It skips entries without a URL and links that do not use HTTP or HTTPS. It shows the exported folder, tags, and date without mapping them to the vault. It displays valid dates in UTC. The preview accepts UTF-8 exports up to 8 MiB and 10,000 entries. It never opens the links or writes to the vault.
+
 ## Import a Ghostty theme
 
 Open **Appearance** in the desktop sidebar or the Chrome extension popup. Select **Import Ghostty theme** and choose a Ghostty theme file, including one without an extension.
