@@ -2,6 +2,7 @@ const CAPTURE_URL = "http://127.0.0.1:9877/v1/captures";
 const saveButton = document.getElementById("save");
 const tokenInput = document.getElementById("token");
 const statusMessage = document.getElementById("status");
+const urlStatus = document.getElementById("url-status");
 const captureDetails = document.getElementById("capture-details");
 const detailsForm = document.getElementById("detailed-save");
 const saveDetails = document.getElementById("save-details");
@@ -16,6 +17,7 @@ const optionsStatus = document.getElementById("capture-options-status");
 const selectedTags = new Set();
 let availableTags = [];
 let optionsRequest = 0;
+let checkRequest = 0;
 
 function captureFetch(url, token, body) {
   return fetch(url, {
@@ -27,6 +29,35 @@ function captureFetch(url, token, body) {
     credentials: "omit",
     signal: AbortSignal.timeout(8_000),
   }).catch(() => null);
+}
+
+async function refreshURLStatus() {
+  const request = ++checkRequest;
+  urlStatus.textContent = "Checking this page…";
+  let message = "Could not check whether this URL is saved.";
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!/^https?:\/\//i.test(tab?.url ?? "")) {
+      message = "Switch to an HTTP or HTTPS page to check it.";
+    } else {
+      const { captureToken } = await chrome.storage.local.get("captureToken");
+      if (!captureToken) {
+        message = "Pair the test companion to check this page.";
+      } else {
+        const response = await captureFetch(`${CAPTURE_URL}/check`, captureToken, JSON.stringify({ url: tab.url }));
+        if (response?.status === 401) {
+          message = "The test companion rejected the token.";
+        } else if (response?.ok) {
+          const result = await response.json();
+          if (result?.duplicate === true) message = "Already in the vault.";
+          if (result?.duplicate === false) message = "Not in the vault.";
+        }
+      }
+    }
+  } catch {
+    // A check failure must not block the Save button.
+  }
+  if (request === checkRequest) urlStatus.textContent = message;
 }
 
 async function loadCaptureOptions() {
@@ -130,6 +161,10 @@ async function saveActiveTab(details) {
   if (details && response.status === 409) return "A collection or tag hint is no longer available. Reopen the details and review your choices.";
   if (!response.ok) return `Save failed: HTTP ${response.status}.`;
   const result = await response.json().catch(() => null);
+  if (result?.status === "saved" || result?.status === "duplicate") {
+    ++checkRequest;
+    urlStatus.textContent = "Already in the vault.";
+  }
   if (result?.status === "saved") {
     if (details) {
       detailsForm.reset();
@@ -175,8 +210,10 @@ document.getElementById("pair").addEventListener("submit", async (event) => {
     await chrome.storage.local.set({ captureToken });
     tokenInput.value = "";
     statusMessage.textContent = "Token saved in this browser profile.";
-    if (captureDetails.open) await loadCaptureOptions();
+    await Promise.all([refreshURLStatus(), captureDetails.open && loadCaptureOptions()]);
   } catch {
     statusMessage.textContent = "Could not save the token.";
   }
 });
+
+void refreshURLStatus();

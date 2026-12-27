@@ -43,6 +43,25 @@ func validCaptureURL(rawURL string) bool {
 	})
 }
 
+func captureMatch(data Snapshot, rawURL string) string {
+	for _, bookmark := range data.Bookmarks {
+		if bookmark.URL == rawURL {
+			return bookmark.Path
+		}
+	}
+	return ""
+}
+
+// CaptureExists checks the same URL and records as Capture without writing.
+func (v *Vault) CaptureExists(rawURL string) (bool, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if !validCaptureURL(rawURL) {
+		return false, ErrInvalidCaptureURL
+	}
+	data, err := v.List()
+	return err == nil && captureMatch(data, rawURL) != "", err
+}
+
 // Capture saves a URL to the inbox unless the vault already contains it.
 // The caller must serialize writes for this vault.
 func (v *Vault) Capture(input CaptureInput, source string) (CaptureResult, error) {
@@ -58,10 +77,8 @@ func (v *Vault) Capture(input CaptureInput, source string) (CaptureResult, error
 	if err != nil {
 		return CaptureResult{}, err
 	}
-	for _, bookmark := range data.Bookmarks {
-		if bookmark.URL == rawURL {
-			return CaptureResult{Status: "duplicate", Path: bookmark.Path}, nil
-		}
+	if match := captureMatch(data, rawURL); match != "" {
+		return CaptureResult{Status: "duplicate", Path: match}, nil
 	}
 	var tags []string
 	if input.Collection != "" || len(input.Tags) > 0 {

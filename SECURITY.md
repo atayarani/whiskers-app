@@ -8,7 +8,7 @@ The portable Finder app reads the selected vault through a bundled helper that r
 
 - **Loopback only.** The companion listens only on `127.0.0.1` and rejects requests whose `Host` header does not match its listening address. This blocks DNS rebinding.
 - **Unauthenticated local reads.** `GET /bookmarks.json` does not require a token. Any local program that reaches `127.0.0.1:<port>` without an `Origin` header can read the active vault snapshot, including titles, URLs, tags, collections, and managed descriptions. Do not run Whiskers on a shared or untrusted host.
-- **Browser origin isolation.** The companion rejects requests with an `Origin` header except on the browser capture route. On `POST /v1/captures`, it accepts only the single configured `WHISKERS_CAPTURE_ORIGIN` (`chrome-extension://<32-char-id>`). Web pages cannot read or modify the vault.
+- **Browser origin isolation.** Only `POST /v1/captures`, `GET /v1/captures/options`, and `POST /v1/captures/check` accept the configured `WHISKERS_CAPTURE_ORIGIN` (`chrome-extension://<32-char-id>`). These routes require the capture token. Suggestions contain collection and tag names only. The check accepts one URL in the request body and returns only whether that URL is already in the vault.
 - **Strict desktop client.** The desktop disables environment HTTP proxies, rejects redirects, caps snapshot responses at 8 MiB, and verifies that the companion serves the exact expected vault path. Its web view uses a strict Content Security Policy (`default-src 'self'`) and loads no remote assets.
 
 ## Write capabilities and tokens

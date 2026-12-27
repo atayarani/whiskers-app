@@ -135,21 +135,27 @@ func serve(vault *companionVault, port int, token, origin, desktopToken string) 
 func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desktopToken string) http.HandlerFunc {
 	capture := captureHandler(vault, token)
 	return func(w http.ResponseWriter, r *http.Request) {
-		captureRoute := r.URL.Path == "/v1/captures" && token != ""
-		captureOptions := r.URL.Path == "/v1/captures/options" && token != ""
+		captureRoute := false
+		switch r.URL.Path {
+		case "/v1/captures", "/v1/captures/options", "/v1/captures/check":
+			captureRoute = token != ""
+		}
 		origin := r.Header.Get("Origin")
-		if r.Host != address || (origin != "" && ((!captureRoute && !captureOptions) || origin != captureOrigin)) {
+		if r.Host != address || (origin != "" && (!captureRoute || origin != captureOrigin)) {
 			http.Error(w, "only local app requests are accepted", http.StatusForbidden)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if captureOptions {
-			vault.handleCaptureOptions(w, r, token)
-			return
-		}
 		if captureRoute {
-			capture(w, r)
+			switch r.URL.Path {
+			case "/v1/captures/options":
+				vault.handleCaptureOptions(w, r, token)
+			case "/v1/captures/check":
+				vault.handleCaptureCheck(w, r, token)
+			default:
+				capture(w, r)
+			}
 			return
 		}
 		if desktopToken != "" && (r.URL.Path == "/v1/trash" || r.URL.Path == "/v1/restore") {

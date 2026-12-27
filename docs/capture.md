@@ -44,11 +44,13 @@ The generated extension uses port `9876`. The source `extension/` is the separat
 
 ### Save with details
 
+The popup checks the current tab’s URL when it opens. It shows whether that exact URL is already in the vault. The check does not save anything. **Save this page** still works with one click if the check fails or is still in progress.
+
 Select **Save this page** for one-click capture with the current page title. Select **Save with details** to use an optional title, collection hint, tag hints, or private notes. The tag field suggests registered tags as you type. Select **Add** to keep a tag hint, or select **Remove** to discard it. Select **Save details to inbox** to save the capture.
 
 The collection and tags are filing hints in the inbox record. They do not file the bookmark or change the registry. Notes can contain up to 4096 bytes within the 8 KiB capture request limit. The companion saves notes below the private notes marker and does not return them to the extension. A duplicate save does not change an existing record.
 
-The extension loads collection and tag names only when you open the details. This read requires the capture token and uses the same host and origin checks as capture. One-click capture does not request suggestions.
+The extension loads collection and tag names only when you open the details. The URL check and suggestions require the capture token and use the same host and origin checks as capture. Neither route returns private notes or grants desktop management access. One-click capture does not request suggestions.
 
 ## Optional test capture on port 9877
 

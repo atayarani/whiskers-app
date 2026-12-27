@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -59,6 +60,7 @@ func TestCaptureDetails(t *testing.T) {
 	}
 	const route = "/v1/captures"
 	const options = route + "/options"
+	const check = route + "/check"
 	request("GET", options, "", origin, nil, 401)
 	request("GET", options, desktop, origin, nil, 401)
 	request("GET", options, capture, "https://example.test", nil, 403)
@@ -72,9 +74,44 @@ func TestCaptureDetails(t *testing.T) {
 		t.Fatalf("unexpected capture options: %s (%v)", payload, err)
 	}
 	input := vault.CaptureInput{
-		URL: "https://example.test/synthetic", Title: "Custom title", Collection: "guides/maps",
+		URL: "https://example.test/synthetic?name=one%20two#part", Title: "Custom title", Collection: "guides/maps",
 		Tags: []string{"travel", "atlas", "travel"}, Notes: notes,
 	}
+	checkBody := map[string]string{"url": input.URL}
+	assertCheck := func(rawURL string, want string) {
+		t.Helper()
+		body := request("POST", check, capture, origin, map[string]string{"url": rawURL}, 200)
+		if string(body) != want+"\n" {
+			t.Fatalf("unexpected check response: %s", body)
+		}
+	}
+	request("POST", check, "", origin, checkBody, 401)
+	request("POST", check, desktop, origin, checkBody, 401)
+	request("POST", check, capture, "https://example.test", checkBody, 403)
+	request("POST", check, capture, "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", checkBody, 403)
+	request("GET", check, capture, origin, nil, 405)
+	request("POST", check, capture, origin, map[string]string{"url": "file:///tmp/fixture"}, 400)
+	request("POST", check, capture, origin, map[string]string{"url": input.URL, "notes": "not allowed"}, 400)
+	request("POST", check, capture, origin, map[string]string{"url": "https://example.test/" + strings.Repeat("x", 8192)}, 400)
+	wrongHost := httptest.NewRequest("POST", "http://localhost:12345"+check, strings.NewReader(`{"url":"https://example.test"}`))
+	wrongHost.Header.Set("Authorization", "Bearer "+capture)
+	wrongHost.Header.Set("Origin", origin)
+	wrongHost.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, wrongHost)
+	if w.Code != 403 {
+		t.Fatalf("wrong Host: HTTP %d", w.Code)
+	}
+	wrongType := httptest.NewRequest("POST", "http://"+host+check, strings.NewReader(`{"url":"https://example.test"}`))
+	wrongType.Header.Set("Authorization", "Bearer "+capture)
+	wrongType.Header.Set("Origin", origin)
+	wrongType.Header.Set("Content-Type", "text/plain")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, wrongType)
+	if w.Code != 415 {
+		t.Fatalf("wrong Content-Type: HTTP %d", w.Code)
+	}
+	assertCheck(input.URL, `{"duplicate":false}`)
 	invalid := input
 	invalid.Collection = "_broken"
 	request("POST", route, capture, origin, invalid, 409)
@@ -99,6 +136,8 @@ func TestCaptureDetails(t *testing.T) {
 	if err != nil || !bytes.Contains(raw, []byte("imported_tags: [travel, atlas]\n")) || !bytes.HasSuffix(raw, []byte("<!-- /llm-managed -->\n"+notes)) {
 		t.Fatalf("unexpected record: %q (%v)", raw, err)
 	}
+	assertCheck(input.URL, `{"duplicate":true}`)
+	assertCheck(strings.Replace(input.URL, "#part", "#other", 1), `{"duplicate":false}`)
 	input.Title, input.Notes = "Replacement", "Do not save"
 	var duplicate vault.CaptureResult
 	if err := json.Unmarshal(request("POST", route, capture, origin, input, 200), &duplicate); err != nil || duplicate.Status != "duplicate" || duplicate.Path != saved.Path {
@@ -124,7 +163,45 @@ func TestCaptureDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if disk, err := v.ReadFile(filed); err != nil || !bytes.HasSuffix(disk, []byte("<!-- /llm-managed -->\n"+notes)) {
+	disk, err := v.ReadFile(filed)
+	if err != nil || !bytes.HasSuffix(disk, []byte("<!-- /llm-managed -->\n"+notes)) {
 		t.Fatalf("filing changed private notes: %q (%v)", disk, err)
 	}
+	assertCheck(input.URL, `{"duplicate":true}`)
+	revision := vault.Revision(disk)
+	query := url.Values{"vault": {v.Name()}, "path": {filed}, "revision": {revision}}
+	edit := "/v1/desktop/edit?" + query.Encode()
+	request("GET", edit, capture, origin, nil, 403)
+	request("GET", edit, capture, "", nil, 401)
+	if body := request("GET", edit, desktop, "", nil, 200); !bytes.Contains(body, []byte("Private fixture notes.")) {
+		t.Fatalf("authorized desktop did not return the fixture notes: %s", body)
+	}
+	vaultQuery := url.Values{"vault": {v.Name()}}.Encode()
+	for _, target := range []struct {
+		method string
+		route  string
+		body   any
+	}{
+		{"POST", "/v1/desktop/captures", map[string]string{"vault": v.Name(), "url": "https://example.test/other"}},
+		{"POST", "/v1/desktop/filing", map[string]string{"vault": v.Name(), "path": saved.Path, "revision": revision, "collection": "guides/maps"}},
+		{"PATCH", "/v1/desktop/edit", map[string]string{"vault": v.Name(), "path": filed, "revision": revision}},
+		{"POST", "/v1/desktop/move", map[string]string{"vault": v.Name(), "path": filed, "revision": revision, "collection": "guides/maps"}},
+		{"GET", "/v1/desktop/collection?" + vaultQuery + "&path=guides/maps", nil},
+		{"POST", "/v1/desktop/collection", map[string]string{"vault": v.Name(), "path": ".", "action": "create", "name": "notes", "boundary": "Notes"}},
+		{"GET", "/v1/desktop/collection-merge?" + vaultQuery + "&from=guides/maps&to=guides/maps", nil},
+		{"GET", "/v1/desktop/tags?" + vaultQuery, nil},
+		{"POST", "/v1/desktop/tags", map[string]string{"vault": v.Name(), "action": "create", "name": "extra", "value": "Extra", "revision": revision}},
+		{"POST", "/v1/trash", map[string]string{"vault": v.Name(), "path": filed, "revision": revision}},
+		{"POST", "/v1/restore", map[string]string{"vault": v.Name(), "path": filed, "revision": revision}},
+	} {
+		request(target.method, target.route, capture, origin, target.body, 403)
+		request(target.method, target.route, capture, "", target.body, 401)
+	}
+	if current, err := v.ReadFile(filed); err != nil || !bytes.Equal(current, disk) {
+		t.Fatalf("checks or rejected actions changed the filed record: %v", err)
+	}
+	if err := v.Trash(filed, revision); err != nil {
+		t.Fatal(err)
+	}
+	assertCheck(input.URL, `{"duplicate":true}`)
 }

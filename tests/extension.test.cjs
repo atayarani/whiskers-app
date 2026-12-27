@@ -45,7 +45,7 @@ async function checkPopup(script, port, label) {
     focus() {},
   });
   const controls = Object.fromEntries([
-    "save", "token", "status", "pair", "capture-details", "detailed-save", "save-details",
+    "save", "token", "status", "url-status", "pair", "capture-details", "detailed-save", "save-details",
     "capture-title", "capture-collection", "capture-tag", "capture-tags", "selected-tags", "add-tag",
     "capture-notes", "capture-options-status",
   ].map(id => [id, element()]));
@@ -55,6 +55,8 @@ async function checkPopup(script, port, label) {
   const local = {};
   const posts = [];
   let optionsRequests = 0;
+  let checks = 0;
+  let delayCheck;
   const event = { preventDefault() {} };
   runInNewContext(script, {
     document: { getElementById: id => controls[id], createElement: element },
@@ -76,6 +78,13 @@ async function checkPopup(script, port, label) {
         optionsRequests++;
         return Response.json({ collections: ["guides/maps"], tags: ["atlas", "travel"] });
       }
+      if (url === `${captureURL}/check`) {
+        assert.equal(request.method, "POST");
+        assert.deepEqual(JSON.parse(request.body), { url: tab.url });
+        checks++;
+        if (delayCheck) await new Promise(resolve => delayCheck(resolve));
+        return Response.json({ duplicate: false });
+      }
       assert.equal(url, captureURL);
       assert.equal(request.method, "POST");
       const payload = JSON.parse(request.body);
@@ -87,16 +96,31 @@ async function checkPopup(script, port, label) {
   });
   await controls.save.click();
   assert.equal(controls.status.textContent, `Pair the ${label} companion first.`);
+  assert.equal(controls["url-status"].textContent, `Pair the ${label} companion to check this page.`);
   assert.equal(posts.length, 0);
+  assert.equal(checks, 0);
   controls.token.value = token;
   await controls.pair.submit({ preventDefault() {} });
   assert.equal(local.captureToken, token);
   assert.equal(controls.token.value, "");
+  assert.equal(checks, 1);
+  assert.equal(controls["url-status"].textContent, "Not in the vault.");
+  const started = new Promise(resolve => { delayCheck = resolve; });
+  controls.token.value = token;
+  const pairAgain = controls.pair.submit(event);
+  const finishCheck = await started;
+  assert.equal(controls["url-status"].textContent, "Checking this page…");
   await controls.save.click();
   assert.equal(controls.status.textContent, "Saved to inbox.");
+  assert.equal(controls["url-status"].textContent, "Already in the vault.");
+  finishCheck();
+  await pairAgain;
+  delayCheck = null;
+  assert.equal(controls["url-status"].textContent, "Already in the vault.");
   await controls.save.click();
   assert.equal(controls.status.textContent, "This URL is already in the vault.");
   assert.deepEqual(posts, [tab, tab]);
+  assert.equal(checks, 2);
   assert.equal(optionsRequests, 0);
 
   controls["capture-details"].open = true;
@@ -133,4 +157,68 @@ async function checkPopup(script, port, label) {
   assert.match(controls.status.textContent, /no longer available/);
   assert.equal(controls["capture-notes"].value, "Unsaved detail");
   assert.equal(controls["detailed-save"].inert, false);
+
+  await checkInitialStatus(script, port, label);
+}
+
+async function checkInitialStatus(script, port, label) {
+  const openPopup = async ({ currentTab = tab, stored = { captureToken: token }, fetchImpl }) => {
+    const element = () => ({
+      textContent: "",
+      value: "",
+      children: [],
+      replaceChildren(...children) { this.children = children; this.value = children[0]?.value ?? ""; },
+      append(child) { this.children.push(child); },
+      addEventListener(type, callback) { this[type] = callback; },
+      setAttribute() {},
+      focus() {},
+    });
+    const controls = Object.fromEntries([
+      "save", "token", "status", "url-status", "pair", "capture-details", "detailed-save", "save-details",
+      "capture-title", "capture-collection", "capture-tag", "capture-tags", "selected-tags", "add-tag",
+      "capture-notes", "capture-options-status",
+    ].map(id => [id, element()]));
+    let requests = 0;
+    runInNewContext(script, {
+      document: { getElementById: id => controls[id], createElement: element },
+      Option: function(text, value) { Object.assign(this, { text, value }); },
+      chrome: {
+        storage: { local: { get: async () => stored, set: async () => {} } },
+        tabs: { query: async () => [currentTab] },
+      },
+      AbortSignal,
+      TextEncoder,
+      fetch: async (url, request) => {
+        requests++;
+        return fetchImpl(url, request);
+      },
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    return { controls, requests: () => requests };
+  };
+
+  const existing = await openPopup({
+    fetchImpl: async (url) => {
+      assert.equal(url, `http://127.0.0.1:${port}/v1/captures/check`);
+      return Response.json({ duplicate: true });
+    },
+  });
+  assert.equal(existing.controls["url-status"].textContent, "Already in the vault.");
+  assert.equal(existing.requests(), 1);
+
+  const rejected = await openPopup({ fetchImpl: async () => new Response(null, { status: 401 }) });
+  assert.equal(rejected.controls["url-status"].textContent, `The ${label} companion rejected the token.`);
+
+  const offline = await openPopup({ fetchImpl: async () => { throw new TypeError("offline"); } });
+  assert.equal(offline.controls["url-status"].textContent, "Could not check whether this URL is saved.");
+  await offline.controls.save.click();
+  assert.equal(offline.controls.status.textContent, `No response from the ${label} companion on port ${port}.`);
+  assert.equal(offline.requests(), 2);
+
+  const nonHTTP = await openPopup({
+    currentTab: { url: "chrome://extensions", title: "Extensions" },
+    fetchImpl: async () => { throw new Error("unexpected fetch"); },
+  });
+  assert.equal(nonHTTP.controls["url-status"].textContent, "Switch to an HTTP or HTTPS page to check it.");
+  assert.equal(nonHTTP.requests(), 0);
 }

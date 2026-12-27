@@ -58,6 +58,54 @@ func (v *companionVault) handleCaptureOptions(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// decodeCaptureJSON limits capture requests and rejects fields outside the route schema.
+func decodeCaptureJSON(w http.ResponseWriter, r *http.Request, input any) bool {
+	contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if contentType != "application/json" {
+		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
+		return false
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(input); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
+		http.Error(w, "expected one capture JSON object", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func (v *companionVault) handleCaptureCheck(w http.ResponseWriter, r *http.Request, token string) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var input struct {
+		URL string `json:"url"`
+	}
+	if !requireBearer(w, r, token) || !decodeCaptureJSON(w, r, &input) {
+		return
+	}
+	v.mu.Lock()
+	duplicate, err := v.CaptureExists(input.URL)
+	v.mu.Unlock()
+	if errors.Is(err, vault.ErrInvalidCaptureURL) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		log.Printf("capture URL could not be checked: %v", err)
+		http.Error(w, "could not check capture URL", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(struct {
+		Duplicate bool `json:"duplicate"`
+	}{duplicate}); err != nil {
+		log.Printf("send capture URL check: %v", err)
+	}
+}
+
 func captureHandler(v *companionVault, token string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -65,19 +113,8 @@ func captureHandler(v *companionVault, token string) http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if !requireBearer(w, r, token) {
-			return
-		}
-		contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if contentType != "application/json" {
-			http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
-			return
-		}
 		var input vault.CaptureInput
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&input); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
-			http.Error(w, "expected one capture JSON object", http.StatusBadRequest)
+		if !requireBearer(w, r, token) || !decodeCaptureJSON(w, r, &input) {
 			return
 		}
 		source := "cli"
