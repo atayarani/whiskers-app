@@ -118,6 +118,31 @@ import "./tag-manager.mjs";
 
   // ---------- fetch ----------
 
+  async function refreshSettings(connectionState) {
+    try {
+      const info = await Call.ByName("main.BookmarkView.Status");
+      const modes = {
+        portable: "Mode: Portable reader (read-only)",
+        "companion-read-only": "Mode: Go companion (read-only)",
+        "companion-trash-only": "Mode: Go companion (Trash and restore)",
+        "companion-managed-test": "Mode: Go companion (managed test)",
+      };
+      $("settings-mode").textContent = modes[info.mode] || `Mode: ${info.mode}`;
+      $("settings-companion").textContent = info.companion
+        ? `Companion: ${info.companion}`
+        : "Companion: None (one-shot helper)";
+      $("settings-vault").textContent = info.vault
+        ? `Vault: ${info.vault}`
+        : "Vault: None selected";
+      if (connectionState) $("settings-state").textContent = connectionState;
+      const refreshButton = $("settings-refresh");
+      refreshButton.textContent = info.mode === "portable" ? "Reload snapshot" : "Check companion";
+      refreshButton.disabled = info.mode === "portable" && !info.vault;
+    } catch (e) {
+      $("settings-state").textContent = `Status: ${e.message}`;
+    }
+  }
+
   async function loadData() {
     setLoading(true);
     try {
@@ -125,9 +150,11 @@ import "./tag-manager.mjs";
       if (data) {
         state.data = data;
         render();
+        await refreshSettings(els.chooseVault.hidden ? "Status: Connected." : "Status: Snapshot loaded.");
       }
     } catch (e) {
       els.list.innerHTML = `<div class="empty">error loading data: ${escapeHTML(e.message)}</div>`;
+      await refreshSettings(`Status: Unavailable (${e.message}).`);
     } finally {
       setLoading(false);
     }
@@ -1008,6 +1035,16 @@ import "./tag-manager.mjs";
 
   // ---------- boot ----------
 
+  $("settings-refresh").addEventListener("click", async () => {
+    const button = $("settings-refresh");
+    button.disabled = true;
+    try {
+      await loadData();
+    } finally {
+      button.disabled = !els.chooseVault.hidden && !state.data;
+    }
+  });
+
   els.chooseVault.addEventListener("click", async () => {
     els.chooseVault.disabled = true;
     els.refresh.disabled = true;
@@ -1021,10 +1058,12 @@ import "./tag-manager.mjs";
         render();
         els.moveStatus.textContent = `Vault: ${data.vault}`;
         els.moveStatus.hidden = false;
+        await refreshSettings("Status: Snapshot loaded.");
       }
     } catch (error) {
       els.moveStatus.textContent = error.message;
       els.moveStatus.hidden = false;
+      await refreshSettings(`Status: ${error.message}`);
     } finally {
       els.chooseVault.disabled = false;
       els.refresh.disabled = !state.data;
@@ -1051,5 +1090,6 @@ import "./tag-manager.mjs";
     els.chooseVault.hidden = false;
     els.refresh.disabled = true;
     els.list.textContent = "Choose a Whiskers vault to view its bookmarks.";
+    await refreshSettings("Status: Choose a vault to load bookmarks.");
   });
 })();

@@ -1,8 +1,14 @@
-const CAPTURE_URL = "http://127.0.0.1:9877/v1/captures";
+const COMPANION_ADDRESS = "127.0.0.1:9877";
+const CAPTURE_URL = `http://${COMPANION_ADDRESS}/v1/captures`;
 const saveButton = document.getElementById("save");
 const tokenInput = document.getElementById("token");
 const statusMessage = document.getElementById("status");
 const urlStatus = document.getElementById("url-status");
+const settingsDetails = document.getElementById("settings");
+const pairingStatus = document.getElementById("pairing-status");
+const companionStatus = document.getElementById("companion-status");
+const checkCompanionButton = document.getElementById("check-companion");
+const clearTokenButton = document.getElementById("clear-token");
 const captureDetails = document.getElementById("capture-details");
 const detailsForm = document.getElementById("detailed-save");
 const saveDetails = document.getElementById("save-details");
@@ -18,6 +24,7 @@ const selectedTags = new Set();
 let availableTags = [];
 let optionsRequest = 0;
 let checkRequest = 0;
+let companionRequest = 0;
 
 function captureFetch(url, token, body) {
   return fetch(url, {
@@ -29,6 +36,56 @@ function captureFetch(url, token, body) {
     credentials: "omit",
     signal: AbortSignal.timeout(8_000),
   }).catch(() => null);
+}
+
+function renderPairingState(paired) {
+  pairingStatus.textContent = paired ? "Pairing: Paired in this browser profile." : "Pairing: Not paired.";
+  clearTokenButton.hidden = !paired;
+  if (!paired) {
+    companionStatus.textContent = `Companion: Pair the test companion on ${COMPANION_ADDRESS} to check status.`;
+  }
+}
+
+async function loadPairingState() {
+  try {
+    const { captureToken } = await chrome.storage.local.get("captureToken");
+    const paired = Boolean(captureToken);
+    renderPairingState(paired);
+    if (paired && !companionStatus.textContent) {
+      companionStatus.textContent = `Companion: Ready to check the test companion on ${COMPANION_ADDRESS}.`;
+    }
+  } catch {
+    pairingStatus.textContent = "Pairing: Could not read saved settings.";
+  }
+}
+
+async function refreshCompanionStatus() {
+  const request = ++companionRequest;
+  let message = `Companion: Could not check the test companion on ${COMPANION_ADDRESS}.`;
+  try {
+    const { captureToken } = await chrome.storage.local.get("captureToken");
+    const paired = Boolean(captureToken);
+    if (request !== companionRequest) return;
+    renderPairingState(paired);
+    if (!paired) return;
+    companionStatus.textContent = `Companion: Checking the test companion on ${COMPANION_ADDRESS}…`;
+    const response = await captureFetch(`${CAPTURE_URL}/options`, captureToken);
+    if (request !== companionRequest) return;
+    if (!response) {
+      message = `Companion: No response from the test companion on ${COMPANION_ADDRESS}.`;
+    } else if (response.status === 401) {
+      message = `Companion: The test companion on ${COMPANION_ADDRESS} rejected the token.`;
+    } else if (response.status === 403) {
+      message = `Companion: The test companion on ${COMPANION_ADDRESS} rejected this extension origin.`;
+    } else if (response.ok) {
+      message = `Companion: Connected to the test companion on ${COMPANION_ADDRESS}.`;
+    } else {
+      message = `Companion: The test companion returned HTTP ${response.status}.`;
+    }
+  } catch {
+    if (request !== companionRequest) return;
+  }
+  if (request === companionRequest) companionStatus.textContent = message;
 }
 
 async function refreshURLStatus() {
@@ -47,6 +104,8 @@ async function refreshURLStatus() {
         const response = await captureFetch(`${CAPTURE_URL}/check`, captureToken, JSON.stringify({ url: tab.url }));
         if (response?.status === 401) {
           message = "The test companion rejected the token.";
+        } else if (response?.status === 403) {
+          message = "The test companion rejected this extension origin.";
         } else if (response?.ok) {
           const result = await response.json();
           if (result?.duplicate === true) message = "Already in the vault.";
@@ -158,6 +217,7 @@ async function saveActiveTab(details) {
   const response = await captureFetch(CAPTURE_URL, captureToken, body);
   if (!response) return "No response from the test companion on port 9877.";
   if (response.status === 401) return "The test companion rejected the token. Pair it again.";
+  if (response.status === 403) return "The test companion rejected this extension origin.";
   if (details && response.status === 409) return "A collection or tag hint is no longer available. Reopen the details and review your choices.";
   if (!response.ok) return `Save failed: HTTP ${response.status}.`;
   const result = await response.json().catch(() => null);
@@ -199,6 +259,36 @@ detailsForm.addEventListener("submit", event => {
   return save({ title: titleInput.value.trim(), collection: collectionInput.value, tags: [...selectedTags], notes: notesInput.value });
 });
 
+settingsDetails.addEventListener("toggle", () => {
+  if (settingsDetails.open) return refreshCompanionStatus();
+});
+checkCompanionButton.addEventListener("click", async () => {
+  checkCompanionButton.disabled = true;
+  try {
+    await Promise.all([refreshCompanionStatus(), refreshURLStatus(), captureDetails.open && loadCaptureOptions()]);
+  } finally {
+    checkCompanionButton.disabled = false;
+  }
+});
+clearTokenButton.addEventListener("click", async () => {
+  try {
+    await chrome.storage.local.remove("captureToken");
+    ++companionRequest;
+    ++optionsRequest;
+    renderPairingState(false);
+    availableTags = [];
+    selectedTags.clear();
+    renderTags();
+    collectionInput.replaceChildren(new Option("No collection hint", ""));
+    collectionInput.disabled = tagInput.disabled = addTagButton.disabled = true;
+    optionsStatus.textContent = "";
+    statusMessage.textContent = "Token removed from this browser profile.";
+    await refreshURLStatus();
+  } catch {
+    statusMessage.textContent = "Could not remove the token.";
+  }
+});
+
 document.getElementById("pair").addEventListener("submit", async (event) => {
   event.preventDefault();
   const captureToken = tokenInput.value;
@@ -209,11 +299,17 @@ document.getElementById("pair").addEventListener("submit", async (event) => {
   try {
     await chrome.storage.local.set({ captureToken });
     tokenInput.value = "";
+    renderPairingState(true);
     statusMessage.textContent = "Token saved in this browser profile.";
-    await Promise.all([refreshURLStatus(), captureDetails.open && loadCaptureOptions()]);
+    await Promise.all([
+      refreshURLStatus(),
+      settingsDetails.open && refreshCompanionStatus(),
+      captureDetails.open && loadCaptureOptions(),
+    ]);
   } catch {
     statusMessage.textContent = "Could not save the token.";
   }
 });
 
+void loadPairingState();
 void refreshURLStatus();

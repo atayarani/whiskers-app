@@ -15,10 +15,16 @@ func TestPortableReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := &BookmarkView{portable: &portableReader{helper: helper}}
+	if got := view.Status(); got != (DesktopStatus{Mode: "portable"}) {
+		t.Fatalf("unselected portable status: %+v", got)
+	}
 	if data, err := view.List(t.Context()); data != nil || err != nil {
 		t.Fatalf("unselected vault returned %s, %v", data, err)
 	}
 	view.portable.vault = "/demo"
+	if got := view.Status(); got != (DesktopStatus{Mode: "portable", Vault: "/demo"}) {
+		t.Fatalf("selected portable status: %+v", got)
+	}
 	if data, err := view.List(t.Context()); string(data) != snapshot || err != nil {
 		t.Fatalf("snapshot returned %s, %v", data, err)
 	}

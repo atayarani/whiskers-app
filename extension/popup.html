@@ -34,14 +34,21 @@
       <button id="save-details" type="submit">Save details to inbox</button>
     </form>
   </details>
-  <details>
-    <summary>Pair test companion</summary>
+  <details id="settings">
+    <summary>Settings</summary>
+    <p id="pairing-status" role="status"></p>
+    <p id="companion-status" role="status"></p>
+    <div class="settings-actions">
+      <button id="check-companion" type="button">Check status</button>
+      <button id="clear-token" type="button" hidden>Remove token</button>
+    </div>
     <form id="pair">
       <label for="token">Capture token</label>
       <input id="token" type="password" autocomplete="off" spellcheck="false" required
              pattern="[0-9a-fA-F]{64}" maxlength="64">
       <button type="submit">Save token</button>
     </form>
+    <p class="capture-hint">Open Whiskers to browse your vault.</p>
   </details>
   <details class="appearance">
     <summary>Appearance</summary>

@@ -30,7 +30,11 @@ test("Go extension builds with a stable ID and uses port 9876", async (t) => {
     .replace(/./g, c => "abcdefghijklmnop"[parseInt(c, 16)]);
   assert.equal(id, "gbojakjodplhoeahhcjmgiedebppfegn");
   assert.equal(manifest.name, "Whiskers Bookmarks (Go)");
-  await checkPopup(readFileSync(join(output, "popup.js"), "utf8"), 9876, "Go");
+  const builtHTML = readFileSync(join(output, "popup.html"), "utf8");
+  const builtJS = readFileSync(join(output, "popup.js"), "utf8");
+  assert.doesNotMatch(builtHTML, /9877|test companion/i);
+  assert.doesNotMatch(builtJS, /9877|test companion/i);
+  await checkPopup(builtJS, 9876, "Go");
 });
 
 async function checkPopup(script, port, label) {
@@ -45,7 +49,8 @@ async function checkPopup(script, port, label) {
     focus() {},
   });
   const controls = Object.fromEntries([
-    "save", "token", "status", "url-status", "pair", "capture-details", "detailed-save", "save-details",
+    "save", "token", "status", "url-status", "settings", "pairing-status", "companion-status",
+    "check-companion", "clear-token", "pair", "capture-details", "detailed-save", "save-details",
     "capture-title", "capture-collection", "capture-tag", "capture-tags", "selected-tags", "add-tag",
     "capture-notes", "capture-options-status",
   ].map(id => [id, element()]));
@@ -62,7 +67,13 @@ async function checkPopup(script, port, label) {
     document: { getElementById: id => controls[id], createElement: element },
     Option: function(text, value) { Object.assign(this, { text, value }); },
     chrome: {
-      storage: { local: { get: async () => local, set: async values => Object.assign(local, values) } },
+      storage: {
+        local: {
+          get: async () => local,
+          set: async values => Object.assign(local, values),
+          remove: async key => { delete local[key]; },
+        },
+      },
       tabs: { query: async () => [tab] },
     },
     AbortSignal,
@@ -97,12 +108,17 @@ async function checkPopup(script, port, label) {
   await controls.save.click();
   assert.equal(controls.status.textContent, `Pair the ${label} companion first.`);
   assert.equal(controls["url-status"].textContent, `Pair the ${label} companion to check this page.`);
+  assert.equal(controls["pairing-status"].textContent, "Pairing: Not paired.");
+  assert.equal(controls["companion-status"].textContent, `Companion: Pair the ${label} companion on 127.0.0.1:${port} to check status.`);
+  assert.equal(controls["clear-token"].hidden, true);
   assert.equal(posts.length, 0);
   assert.equal(checks, 0);
   controls.token.value = token;
   await controls.pair.submit({ preventDefault() {} });
   assert.equal(local.captureToken, token);
   assert.equal(controls.token.value, "");
+  assert.equal(controls["pairing-status"].textContent, "Pairing: Paired in this browser profile.");
+  assert.equal(controls["clear-token"].hidden, false);
   assert.equal(checks, 1);
   assert.equal(controls["url-status"].textContent, "Not in the vault.");
   const started = new Promise(resolve => { delayCheck = resolve; });
@@ -158,6 +174,22 @@ async function checkPopup(script, port, label) {
   assert.equal(controls["capture-notes"].value, "Unsaved detail");
   assert.equal(controls["detailed-save"].inert, false);
 
+  controls.settings.open = true;
+  await controls.settings.toggle();
+  assert.equal(optionsRequests, 2);
+  assert.equal(controls["companion-status"].textContent, `Companion: Connected to the ${label} companion on 127.0.0.1:${port}.`);
+  await controls["check-companion"].click();
+  assert.equal(optionsRequests, 4);
+  assert.equal(checks, 3);
+  await controls["clear-token"].click();
+  assert.equal(local.captureToken, undefined);
+  assert.equal(controls["clear-token"].hidden, true);
+  assert.equal(controls["pairing-status"].textContent, "Pairing: Not paired.");
+  assert.equal(controls["companion-status"].textContent, `Companion: Pair the ${label} companion on 127.0.0.1:${port} to check status.`);
+  assert.equal(controls["url-status"].textContent, `Pair the ${label} companion to check this page.`);
+  assert.equal(controls.status.textContent, "Token removed from this browser profile.");
+  assert.equal(controls["capture-collection"].disabled, true);
+
   await checkInitialStatus(script, port, label);
 }
 
@@ -174,7 +206,8 @@ async function checkInitialStatus(script, port, label) {
       focus() {},
     });
     const controls = Object.fromEntries([
-      "save", "token", "status", "url-status", "pair", "capture-details", "detailed-save", "save-details",
+      "save", "token", "status", "url-status", "settings", "pairing-status", "companion-status",
+      "check-companion", "clear-token", "pair", "capture-details", "detailed-save", "save-details",
       "capture-title", "capture-collection", "capture-tag", "capture-tags", "selected-tags", "add-tag",
       "capture-notes", "capture-options-status",
     ].map(id => [id, element()]));
@@ -183,7 +216,7 @@ async function checkInitialStatus(script, port, label) {
       document: { getElementById: id => controls[id], createElement: element },
       Option: function(text, value) { Object.assign(this, { text, value }); },
       chrome: {
-        storage: { local: { get: async () => stored, set: async () => {} } },
+        storage: { local: { get: async () => stored, set: async () => {}, remove: async () => {} } },
         tabs: { query: async () => [currentTab] },
       },
       AbortSignal,
@@ -208,12 +241,24 @@ async function checkInitialStatus(script, port, label) {
 
   const rejected = await openPopup({ fetchImpl: async () => new Response(null, { status: 401 }) });
   assert.equal(rejected.controls["url-status"].textContent, `The ${label} companion rejected the token.`);
+  rejected.controls.settings.open = true;
+  await rejected.controls.settings.toggle();
+  assert.equal(rejected.controls["companion-status"].textContent, `Companion: The ${label} companion on 127.0.0.1:${port} rejected the token.`);
+
+  const badOrigin = await openPopup({ fetchImpl: async () => new Response(null, { status: 403 }) });
+  assert.equal(badOrigin.controls["url-status"].textContent, `The ${label} companion rejected this extension origin.`);
+  badOrigin.controls.settings.open = true;
+  await badOrigin.controls.settings.toggle();
+  assert.equal(badOrigin.controls["companion-status"].textContent, `Companion: The ${label} companion on 127.0.0.1:${port} rejected this extension origin.`);
 
   const offline = await openPopup({ fetchImpl: async () => { throw new TypeError("offline"); } });
   assert.equal(offline.controls["url-status"].textContent, "Could not check whether this URL is saved.");
+  offline.controls.settings.open = true;
+  await offline.controls.settings.toggle();
+  assert.equal(offline.controls["companion-status"].textContent, `Companion: No response from the ${label} companion on 127.0.0.1:${port}.`);
   await offline.controls.save.click();
   assert.equal(offline.controls.status.textContent, `No response from the ${label} companion on port ${port}.`);
-  assert.equal(offline.requests(), 2);
+  assert.equal(offline.requests(), 3);
 
   const nonHTTP = await openPopup({
     currentTab: { url: "chrome://extensions", title: "Extensions" },

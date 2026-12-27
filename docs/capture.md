@@ -35,12 +35,55 @@ These commands use the vault from the [setup instructions](../README.md#use-your
        -capture-token-file "$HOME/.local/state/whiskers/capture-token"
    ```
 
-8. Open the popup and expand **Pair Go companion**.
+8. Open the popup and expand **Settings**.
 9. Enter the 64 hexadecimal characters from the private token file. Select **Save token**. Avoid shared clipboards and clipboard history.
-10. Select **Save this page** on an unbookmarked HTTP or HTTPS page. Expect **Saved to inbox.**
-11. Repeat the save. Expect **This URL is already in the vault.** Only one new Markdown file should exist in `_inbox/`.
+10. Check that **Settings** reports paired status and a connected Go companion on `127.0.0.1:9876`.
+11. Select **Save this page** on an unbookmarked HTTP or HTTPS page. Expect **Saved to inbox.**
+12. Repeat the save. Expect **This URL is already in the vault.** Only one new Markdown file should exist in `_inbox/`.
 
 The generated extension uses port `9876`. The source `extension/` is the separate **test** extension on `9877`. Its unpacked ID depends on the installation path. Do not pair one with the other's token.
+
+### Check pairing and companion status
+
+Open **Settings** in the Chrome extension popup to view whether a capture token is saved in this browser profile and whether the Go companion on `127.0.0.1:9876` (or `127.0.0.1:9877` for the test extension) accepts it. Select **Check status** to retest the companion and the active tab URL. Select **Remove token** to clear the saved token from that browser profile.
+
+Open **Settings** in the Whiskers desktop sidebar to see whether the window uses the portable one-shot reader or the Go companion, along with the expected vault path and connection status. Select **Check companion** (or **Reload snapshot** in the portable app) to retest the connection. Neither settings panel displays tokens.
+
+### Run the Go companion at login (macOS LaunchAgent)
+
+For persistent Chrome capture on macOS, stage a private LaunchAgent for the Go companion instead of running the legacy Python bookmark server. Keep the companion binary, `capture-token`, and logs under a mode `0700` state directory such as `$HOME/.local/state/whiskers`, and pass `-capture-token-file` so the token never appears in the plist.
+
+1. Copy the built `whiskers-companion` binary into `$HOME/.local/state/whiskers/whiskers-companion` (`chmod 700`).
+2. Create `$HOME/Library/LaunchAgents/local.whiskers-companion.plist` with `Label` `local.whiskers-companion`, `RunAtLoad` and `KeepAlive` set to `true`, `EnvironmentVariables.WHISKERS_CAPTURE_ORIGIN` set to `chrome-extension://gbojakjodplhoeahhcjmgiedebppfegn`, and `ProgramArguments`:
+   - `$HOME/.local/state/whiskers/whiskers-companion`
+   - `-port` `9876`
+   - `-live-vault` `$HOME/Whiskers Vault`
+   - `-capture-token-file` `$HOME/.local/state/whiskers/capture-token`
+3. Load, check, reload, or remove the service with `launchctl`:
+
+   ```sh
+   domain="gui/$(id -u)"
+   plist="$HOME/Library/LaunchAgents/local.whiskers-companion.plist"
+   service="$domain/local.whiskers-companion"
+
+   launchctl bootstrap "$domain" "$plist"                                      # start
+   launchctl print "$service"                                                  # service status
+   curl --noproxy '*' -fsS http://127.0.0.1:9876/bookmarks.json > /dev/null    # API check
+   launchctl kickstart -k "$service"                                           # reload
+   launchctl bootout "$service" && rm -f "$plist"                              # uninstall
+   ```
+
+If your vault is under `~/Documents/` and the companion log reports a permission error, grant Files and Folders access for the companion binary in **System Settings → Privacy & Security**.
+
+### Open the bookmark library
+
+The Go companion serves a local JSON API only. It does not serve a browser web UI at `http://127.0.0.1:9876/`.
+
+Use the Whiskers desktop app to browse your bookmarks:
+
+- Installed Finder bundle: run `open -a Whiskers` or open `Whiskers.app` from **Applications** (or `~/Applications/Whiskers.app`).
+- Portable DMG bundle: open `Whiskers.app` and select **Choose vault…** (no companion required).
+- Source checkout: run `env -u WHISKERS_DESKTOP_TOKEN ./whiskers-desktop -live-vault "$HOME/Whiskers Vault" -port 9876`.
 
 ### Save with details
 

@@ -65,5 +65,6 @@ form {
 #selected-tags { margin: 0; padding-left: 1.3em; }
 #selected-tags li { margin: 4px 0; overflow-wrap: anywhere; }
 #selected-tags button { margin-left: 4px; padding: 1px 4px; }
-#capture-options-status, .capture-hint { margin: 0; overflow-wrap: anywhere; }
+#capture-options-status, .capture-hint, #pairing-status, #companion-status { margin: 4px 0; overflow-wrap: anywhere; }
 #capture-options-status:empty { display: none; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }

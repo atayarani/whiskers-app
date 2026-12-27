@@ -129,7 +129,7 @@ sh scripts/package-desktop.sh --test "$HOME/Whiskers Demo"
 
 The script creates `~/Applications/Whiskers.app` or `~/Applications/Whiskers Test.app`. It refuses to overwrite either bundle. The ad-hoc signature is for local use. The bundle contains an absolute vault path, not a pairing token. Do not publish it.
 
-See [Capture and optional writes](docs/capture.md) for Chrome pairing, terminal capture, Trash, restore, and the test LaunchAgent. Building the app alone does not install a login service.
+See [Capture and optional writes](docs/capture.md) for Chrome pairing, companion status settings, macOS LaunchAgent setup, desktop launch, terminal capture, Trash, restore, and the test LaunchAgent. Building the app alone does not install a login service.
 
 ## Build the app and the Chrome extension
 

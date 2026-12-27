@@ -79,6 +79,34 @@ func validateSnapshot(body []byte, vault string) (json.RawMessage, error) {
 	return json.RawMessage(body), nil
 }
 
+type DesktopStatus struct {
+	Mode      string `json:"mode"`
+	Companion string `json:"companion,omitempty"`
+	Vault     string `json:"vault,omitempty"`
+	Writable  bool   `json:"writable"`
+}
+
+func (v *BookmarkView) Status() DesktopStatus {
+	if p := v.portable; p != nil {
+		p.mu.Lock()
+		vault := p.vault
+		p.mu.Unlock()
+		return DesktopStatus{Mode: "portable", Vault: vault}
+	}
+	mode := "companion-read-only"
+	if v.CanFileCapture() {
+		mode = "companion-managed-test"
+	} else if v.CanManage() {
+		mode = "companion-trash-only"
+	}
+	return DesktopStatus{
+		Mode:      mode,
+		Companion: v.base,
+		Vault:     v.vault,
+		Writable:  v.CanManage(),
+	}
+}
+
 func (v *BookmarkView) CanManage() bool { return v.token != "" }
 
 func (v *BookmarkView) Move(ctx context.Context, action, path, revision string) error {

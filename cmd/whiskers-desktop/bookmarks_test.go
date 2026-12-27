@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -94,5 +95,27 @@ func TestEditBookmarkConflict(t *testing.T) {
 	view := newBookmarkView("http://127.0.0.1:1", fixture, token)
 	if stale, err := view.EditBookmark(t.Context(), "guides/demo.md", rev, changes); stale || err == nil {
 		t.Fatalf("expected non-test refusal, got stale=%v err=%v", stale, err)
+	}
+}
+
+func TestBookmarkViewStatus(t *testing.T) {
+	token := strings.Repeat("ab", 32)
+	readOnly := newBookmarkView("http://127.0.0.1:9876", "/vaults/live", "")
+	if got := readOnly.Status(); got != (DesktopStatus{Mode: "companion-read-only", Companion: "http://127.0.0.1:9876", Vault: "/vaults/live", Writable: false}) {
+		t.Fatalf("read-only status: %+v", got)
+	}
+	trashOnly := newBookmarkView("http://127.0.0.1:9876", "/vaults/live", token)
+	if got := trashOnly.Status(); got != (DesktopStatus{Mode: "companion-trash-only", Companion: "http://127.0.0.1:9876", Vault: "/vaults/live", Writable: true}) {
+		t.Fatalf("trash-only status: %+v", got)
+	}
+	managed := newBookmarkView("http://127.0.0.1:9877", "/vaults/demo", token)
+	managed.testMode = true
+	got := managed.Status()
+	if got != (DesktopStatus{Mode: "companion-managed-test", Companion: "http://127.0.0.1:9877", Vault: "/vaults/demo", Writable: true}) {
+		t.Fatalf("managed status: %+v", got)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil || strings.Contains(string(raw), token) {
+		t.Fatalf("status JSON leaked token or failed: %s (%v)", raw, err)
 	}
 }
