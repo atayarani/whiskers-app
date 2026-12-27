@@ -148,6 +148,14 @@ The desktop reads private notes through an authorized edit preview. Browser capt
 
 Select **Move…** on a filed bookmark in a managed test vault. Choose an existing destination collection. Select **Move bookmark**. The companion keeps the filename and all Markdown bytes. It rejects stale revisions and does not overwrite an existing file. If you move the bookmark to Trash after a collection move, **Restore** returns it to the new collection.
 
+## Manage collections in the desktop demo
+
+In a managed test vault, select **New collection…** to create a collection. Choose the vault root or an existing collection as its parent.
+
+Select a collection to show **Rename…** and **Edit boundary…**. The rename dialog lists the child collections that will move with the parent. Select **Rename collection** to confirm. Each child keeps its own `README.md`, filing boundary, and bookmarks. A rename does not merge collections or change their Markdown. Restore dependent Trash records before renaming a collection. The companion refuses to overwrite an existing directory.
+
+The filing boundary is the first nonblank line in `README.md` that does not start with `#`. **Edit boundary…** changes that line only. If the collection changes while the dialog is open, close the dialog and review the latest version before trying again.
+
 ## Desktop write contract
 
 The portable Finder app can browse with its one-shot snapshot helper. The helper does not need a network listener or a token. Keep that read path independent of the companion service.

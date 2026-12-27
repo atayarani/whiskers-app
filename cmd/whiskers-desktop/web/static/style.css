@@ -167,29 +167,32 @@ body {
 
 #add-bookmark { margin: 8px 12px 0; }
 
-#capture-dialog, #filing-dialog, #edit-dialog {
+#capture-dialog, #filing-dialog, #edit-dialog, .write-dialog {
   width: min(28rem, 90vw);
   color: var(--fg);
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-:is(#capture-dialog, #filing-dialog, #edit-dialog) form { display: grid; gap: 8px; }
-:is(#capture-dialog, #filing-dialog, #edit-dialog) :is(h2, p) { margin: 0; overflow-wrap: anywhere; }
-:is(#capture-dialog, #filing-dialog, #edit-dialog) :is(input, select, textarea, button), #add-bookmark {
+dialog form { display: grid; gap: 8px; }
+dialog :is(h2, p) { margin: 0; overflow-wrap: anywhere; }
+dialog :is(input, select, textarea, button), #add-bookmark, #collection-controls button {
   color: var(--fg);
   background: var(--chip-bg);
   border: 1px solid var(--border);
   padding: 5px 8px;
   font: inherit;
 }
-:is(#capture-dialog, #filing-dialog, #edit-dialog) :focus-visible, #add-bookmark:focus-visible {
+dialog :focus-visible, #add-bookmark:focus-visible, #collection-controls :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-:is(#capture-dialog, #filing-dialog, #edit-dialog) button:disabled { opacity: 0.6; }
+dialog button:disabled { opacity: 0.6; }
 .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; }
-#edit-fields { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+#collection-controls:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 12px; }
+#collection-dialog label:not([hidden]) { display: grid; gap: 4px; }
+#collection-children ul { max-height: 8em; overflow: auto; overflow-wrap: anywhere; }
 #edit-comparison { border: 1px solid var(--border); padding: 8px; }
 #edit-comparison h3 { margin: 0 0 6px; }
 #edit-current > div + div { margin-top: 8px; }

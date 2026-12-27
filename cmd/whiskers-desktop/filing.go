@@ -39,6 +39,17 @@ func (v *BookmarkView) MoveToCollection(ctx context.Context, path, revision, col
 	return err
 }
 
+func (v *BookmarkView) PreviewCollection(ctx context.Context, path string) (json.RawMessage, error) {
+	query := url.Values{"vault": {v.vault}, "path": {path}}
+	return v.desktopRequest(ctx, http.MethodGet, "collection?"+query.Encode(), nil)
+}
+
+func (v *BookmarkView) SaveCollection(ctx context.Context, action, path, revision, name, boundary string) (json.RawMessage, error) {
+	return v.desktopRequest(ctx, http.MethodPost, "collection", map[string]string{
+		"vault": v.vault, "action": action, "path": path, "revision": revision, "name": name, "boundary": boundary,
+	})
+}
+
 func (v *BookmarkView) PreviewEdit(ctx context.Context, path, revision string) (json.RawMessage, error) {
 	query := url.Values{"vault": {v.vault}, "path": {path}, "revision": {revision}}
 	return v.desktopRequest(ctx, http.MethodGet, "edit?"+query.Encode(), nil)

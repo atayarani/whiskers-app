@@ -27,6 +27,11 @@
       <input id="search" type="search" placeholder="search title + blurb" autocomplete="off">
       <div class="totals" id="totals"></div>
       <div class="sort-toggle" id="sort-toggle" role="group" aria-label="Sort collections"></div>
+      <div id="collection-controls" role="group" aria-label="Collection management" hidden>
+        <button type="button" data-collection-action="create">New collection…</button>
+        <button type="button" data-collection-action="rename" hidden>Rename…</button>
+        <button type="button" data-collection-action="boundary" hidden>Edit boundary…</button>
+      </div>
       <nav class="hierarchy" id="hierarchy" aria-label="Collections"></nav>
     </aside>
     <main>
@@ -71,6 +76,35 @@
         <button id="filing-submit" type="submit">File bookmark</button>
         <button type="submit" formmethod="dialog" formnovalidate>Cancel</button>
       </div>
+    </form>
+  </dialog>
+  <dialog id="collection-dialog" class="write-dialog" aria-labelledby="collection-heading">
+    <form id="collection-form">
+      <h2 id="collection-heading"></h2>
+      <p id="collection-status" role="status"></p>
+      <fieldset>
+        <label id="collection-parent-field">Parent collection
+          <select id="collection-parent" aria-label="Parent collection"></select>
+        </label>
+        <p id="collection-current"></p>
+        <label id="collection-name-field">Directory name
+          <input id="collection-name" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="255" aria-describedby="collection-name-hint">
+        </label>
+        <small id="collection-name-hint">Use lowercase letters, digits, and single hyphens.</small>
+        <label id="collection-boundary-field">Filing boundary
+          <input id="collection-boundary" aria-describedby="collection-boundary-hint">
+        </label>
+        <small id="collection-boundary-hint">Use one line to describe what belongs in this collection.</small>
+        <section id="collection-children" aria-labelledby="collection-children-heading" hidden>
+          <h3 id="collection-children-heading">Child collections</h3>
+          <p>These collections keep their boundaries and move with the parent.</p>
+          <ul id="collection-child-list"></ul>
+        </section>
+        <div class="dialog-actions">
+          <button id="collection-submit" type="submit"></button>
+          <button type="submit" formmethod="dialog" formnovalidate>Cancel</button>
+        </div>
+      </fieldset>
     </form>
   </dialog>
   <dialog id="edit-dialog" aria-labelledby="edit-heading">

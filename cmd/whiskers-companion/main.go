@@ -159,6 +159,9 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 			case "/v1/desktop/move":
 				vault.handleMove(w, r, desktopToken)
 				return
+			case "/v1/desktop/collection":
+				vault.handleCollection(w, r, desktopToken)
+				return
 			case "/v1/desktop/edit":
 				vault.handleDesktopEdit(w, r, desktopToken)
 				return

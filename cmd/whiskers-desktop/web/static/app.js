@@ -86,6 +86,7 @@ import { bookmarkChanges } from "./edit-draft.mjs";
     totals: $("totals"),
     sortToggle: $("sort-toggle"),
     hierarchy: $("hierarchy"),
+    collectionControls: $("collection-controls"),
     vizTabs: $("viz-tabs"),
     vizPane: $("viz-pane"),
     activeFilters: $("active-filters"),
@@ -179,6 +180,10 @@ import { bookmarkChanges } from "./edit-draft.mjs";
   function renderHierarchy() {
     const colls = state.data.collections;
     const userColls = colls.filter((c) => c.kind === "user");
+    els.collectionControls.hidden = !state.canFileCapture;
+    for (const button of els.collectionControls.querySelectorAll('button:not([data-collection-action="create"])')) {
+      button.hidden = !userColls.some(c => c.name === state.selectedCollection);
+    }
     const sysColls = colls.filter((c) => c.kind === "system");
     const total = state.data.totals.bookmarks;   // already excludes trash
     const sel = state.selectedCollection;
@@ -724,6 +729,68 @@ import { bookmarkChanges } from "./edit-draft.mjs";
     const tags = Array.from($("filing-tags").selectedOptions, option => option.value);
     const result = await Call.ByName("main.BookmarkView.FileCapture", filing.path, filing.revision, collection, tags);
     return `Filed ${result.path}.`;
+  });
+
+  const collectionDialog = $("collection-dialog");
+  const collectionParent = $("collection-parent");
+  const collectionName = $("collection-name");
+  const collectionBoundary = $("collection-boundary");
+  const collectionStatus = $("collection-status");
+  const collectionLabels = {create: "Create collection", rename: "Rename collection", boundary: "Save filing boundary"};
+  let collectionDraft;
+
+  els.collectionControls.addEventListener("click", async event => {
+    const action = event.target.closest("button")?.dataset.collectionAction;
+    if (!action || !state.canFileCapture || state.moving) return;
+    const paths = state.data.collections.filter(c => c.kind === "user").map(c => c.name);
+    const current = paths.includes(state.selectedCollection) ? state.selectedCollection : ".";
+    const creating = action === "create";
+    const renaming = action === "rename";
+    if (!creating && current === ".") return;
+    state.moving = true;
+    try {
+      const preview = creating ? null : await Call.ByName("main.BookmarkView.PreviewCollection", current);
+      collectionDraft = {action, path: current, revision: preview?.revision ?? ""};
+      $("collection-heading").textContent = action === "boundary" ? "Edit filing boundary" : collectionLabels[action];
+      $("collection-submit").textContent = collectionLabels[action];
+      $("collection-parent-field").hidden = !creating;
+      collectionParent.replaceChildren(new Option("Vault root", "."), ...paths.map(path => new Option(path, path)));
+      collectionParent.value = current;
+      $("collection-current").hidden = creating;
+      $("collection-current").textContent = current;
+      $("collection-name-field").hidden = $("collection-name-hint").hidden = !creating && !renaming;
+      collectionName.required = creating || renaming;
+      collectionName.value = "";
+      $("collection-boundary-field").hidden = $("collection-boundary-hint").hidden = renaming;
+      collectionBoundary.required = !renaming;
+      collectionBoundary.value = renaming ? "" : preview?.boundary ?? "";
+      $("collection-children").hidden = !renaming || !preview.children.length;
+      $("collection-child-list").replaceChildren(...(renaming ? preview.children.map(path => {
+        const item = document.createElement("li");
+        item.textContent = path;
+        return item;
+      }) : []));
+      collectionStatus.textContent = "";
+      collectionDialog.showModal();
+      (action === "boundary" ? collectionBoundary : collectionName).focus();
+    } catch (error) {
+      report(error.message);
+    } finally {
+      state.moving = false;
+    }
+  });
+
+  onWrite(collectionDialog, $("collection-form"), collectionStatus, async () => {
+    const {action, path, revision} = collectionDraft;
+    const result = await Call.ByName("main.BookmarkView.SaveCollection", action,
+      action === "create" ? collectionParent.value : path, revision, collectionName.value, collectionBoundary.value);
+    if (action === "rename") {
+      state.collapsedColls = new Set(Array.from(state.collapsedColls, name =>
+        name === path || name.startsWith(path + "/") ? result.path + name.slice(path.length) : name));
+      persistCollapsedColls();
+    }
+    state.selectedCollection = result.path;
+    return `${collectionLabels[action]}: ${result.path}.`;
   });
 
   const editDialog = $("edit-dialog");
