@@ -52,6 +52,7 @@ func TestDesktopBookmarkEdit(t *testing.T) {
 	const route = "/v1/desktop/edit"
 	desktopToken, captureToken := strings.Repeat("12", 32), strings.Repeat("34", 32)
 	h := bookmarksHandler(v, host, captureToken, "chrome-extension://fixture", desktopToken)
+	var conflictKind string
 	call := func(handler http.Handler, method, path, token, origin string, input any, want int) []byte {
 		t.Helper()
 		body, err := json.Marshal(input)
@@ -67,6 +68,7 @@ func TestDesktopBookmarkEdit(t *testing.T) {
 		if w.Code != want {
 			t.Fatalf("%s: HTTP %d, want %d: %s", path, w.Code, want, w.Body)
 		}
+		conflictKind = w.Header().Get("X-Whiskers-Conflict")
 		return w.Body.Bytes()
 	}
 	preview := func(name, revision string) string {
@@ -105,12 +107,18 @@ func TestDesktopBookmarkEdit(t *testing.T) {
 			want = http.StatusBadRequest
 		}
 		call(h, "PATCH", route, desktopToken, "", input, want)
+		if conflictKind != "" {
+			t.Fatalf("validation error for %s incorrectly requires a reload", field)
+		}
 		changes[field] = old
 	}
 	updatedOutside := before + "\r\nExternal edit"
 	put(name, updatedOutside)
 	call(h, "GET", initial, desktopToken, "", nil, 409)
 	call(h, "PATCH", route, desktopToken, "", input, 409)
+	if conflictKind != "bookmark-changed" {
+		t.Fatal("stale save did not signal a reload")
+	}
 	read := func() []byte {
 		t.Helper()
 		raw, err := v.ReadFile(name)

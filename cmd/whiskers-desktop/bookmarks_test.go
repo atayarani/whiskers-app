@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/atayarani/whiskers/internal/vault"
 )
 
 func TestBookmarkView(t *testing.T) {
@@ -42,5 +45,54 @@ func TestBookmarkView(t *testing.T) {
 				t.Fatalf("unexpected response: %s, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestEditBookmarkConflict(t *testing.T) {
+	const fixture = "/whiskers-test"
+	token := strings.Repeat("12", 32)
+	rev := strings.Repeat("a", 64)
+	title := "Draft"
+	changes := vault.BookmarkChanges{Title: &title}
+
+	for _, tc := range []struct {
+		name      string
+		status    int
+		conflict  string
+		body      string
+		wantStale bool
+		wantError bool
+	}{
+		{"saved", http.StatusOK, "", "null", false, false},
+		{"stale reload", http.StatusConflict, "bookmark-changed", "changed", true, false},
+		{"validation conflict", http.StatusConflict, "", "this URL is already in the vault", false, true},
+		{"bad request", http.StatusBadRequest, "", "invalid description", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPatch || r.URL.Path != "/v1/desktop/edit" || r.Header.Get("Authorization") != "Bearer "+token {
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+					return
+				}
+				if tc.conflict != "" {
+					w.Header().Set("X-Whiskers-Conflict", tc.conflict)
+				}
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, tc.body)
+			}))
+			defer server.Close()
+			view := newBookmarkView(server.URL, fixture, token)
+			view.testMode = true
+			stale, err := view.EditBookmark(t.Context(), "guides/demo.md", rev, changes)
+			if stale != tc.wantStale || (err != nil) != tc.wantError {
+				t.Fatalf("got stale=%v err=%v, want stale=%v err=%v", stale, err, tc.wantStale, tc.wantError)
+			}
+		})
+	}
+
+	view := newBookmarkView("http://127.0.0.1:1", fixture, token)
+	if stale, err := view.EditBookmark(t.Context(), "guides/demo.md", rev, changes); stale || err == nil {
+		t.Fatalf("expected non-test refusal, got stale=%v err=%v", stale, err)
 	}
 }

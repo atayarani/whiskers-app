@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"mime"
@@ -57,5 +58,8 @@ func (v *companionVault) handleDesktopEdit(w http.ResponseWriter, r *http.Reques
 	v.mu.Lock()
 	err := v.Edit(input.Path, input.Revision, *input.Changes)
 	v.mu.Unlock()
+	if errors.Is(err, vault.ErrMoveConflict) || errors.Is(err, fs.ErrNotExist) {
+		w.Header().Set("X-Whiskers-Conflict", "bookmark-changed")
+	}
 	writeDesktopResult(w, nil, err, http.StatusOK)
 }

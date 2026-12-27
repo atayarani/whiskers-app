@@ -187,7 +187,13 @@ body {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+:is(#capture-dialog, #filing-dialog, #edit-dialog) button:disabled { opacity: 0.6; }
 .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; }
+#edit-fields { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+#edit-comparison { border: 1px solid var(--border); padding: 8px; }
+#edit-comparison h3 { margin: 0 0 6px; }
+#edit-current > div + div { margin-top: 8px; }
+#edit-current pre { margin: 4px 0; max-height: 7em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .appearance { padding: 4px 12px; }
 .appearance summary { cursor: pointer; }

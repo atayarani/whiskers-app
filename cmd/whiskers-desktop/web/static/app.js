@@ -1,4 +1,5 @@
 import { Call } from "/wails/runtime.js";
+import { bookmarkChanges } from "./edit-draft.mjs";
 
 /* bm web ui — vanilla JS. No framework, no build step.
  * Single IIFE; module-scope `state` holds everything. */
@@ -648,13 +649,15 @@ import { Call } from "/wails/runtime.js";
     form.addEventListener("submit", async (event) => {
       if (event.submitter?.formMethod === "dialog") return;
       event.preventDefault();
-      if (busy) return;
+      if (busy || form.querySelector('button[type="submit"]:not([formmethod="dialog"])')?.disabled) return;
       busy = true;
-      const buttons = Array.from(form.querySelectorAll("button:not(:disabled)"));
-      buttons.forEach(button => { button.disabled = true; });
+      const controls = Array.from(form.querySelectorAll("fieldset:not(:disabled), button:not(:disabled)"))
+        .filter(control => !control.parentElement.closest("fieldset"));
+      controls.forEach(control => { control.disabled = true; });
       status.textContent = "Saving…";
       try {
         const message = await submit();
+        if (message === null) return;
         form.reset();
         dialog.close();
         await loadData();
@@ -663,7 +666,7 @@ import { Call } from "/wails/runtime.js";
         status.textContent = error.message;
       } finally {
         busy = false;
-        buttons.forEach(button => { button.disabled = false; });
+        controls.forEach(control => { control.disabled = false; });
       }
     });
   }
@@ -725,11 +728,74 @@ import { Call } from "/wails/runtime.js";
 
   const editDialog = $("edit-dialog");
   const editFields = ["title", "url", "description", "notes"];
-  let editTarget;
+  const editInputs = $("edit-fields");
+  const editStatus = $("edit-status");
+  const editReload = $("edit-reload");
+  const editSave = $("edit-save");
+  const editComparison = $("edit-comparison");
+  const editCurrent = $("edit-current");
+  let editTarget, editBase;
+
+  function readDraft() {
+    return {
+      ...Object.fromEntries(editFields.map(field => [field, $(`edit-${field}`).value])),
+      tags: Array.from($("edit-tags").selectedOptions, option => option.value),
+    };
+  }
+
+  function writeDraft(changes) {
+    for (const field of editFields) {
+      if (field in changes) $(`edit-${field}`).value = changes[field];
+    }
+    if (changes.tags) {
+      for (const option of $("edit-tags").options) option.selected = changes.tags.includes(option.value);
+    }
+  }
+
+  function showEditPreview(preview, changes = {}) {
+    const tags = new Set([...preview.tags, ...(changes.tags || []), ...preview.available_tags]);
+    $("edit-tags").replaceChildren(...Array.from(tags, name => new Option(name, name)));
+    writeDraft(preview);
+    editBase = readDraft();
+    writeDraft(changes);
+  }
+
+  function compareDraft() {
+    editCurrent.replaceChildren();
+    const labels = {title: "Title", url: "URL", description: "Description", notes: "Private notes", tags: "Tags"};
+    for (const field of Object.keys(bookmarkChanges(editBase, readDraft()))) {
+      const row = document.createElement("div");
+      const label = document.createElement("strong");
+      label.textContent = labels[field];
+      const latest = document.createElement("pre");
+      latest.textContent = (field === "tags" ? editBase.tags.join(", ") : editBase[field]) || "(empty)";
+      const use = document.createElement("button");
+      use.type = "button";
+      use.textContent = `Use on-disk ${labels[field].toLowerCase()}`;
+      use.addEventListener("click", () => {
+        writeDraft({ [field]: editBase[field] });
+        $(`edit-${field}`).focus();
+        compareDraft();
+        if (editComparison.hidden) editStatus.textContent = "Your draft matches the on-disk version.";
+      });
+      row.append(label, latest, use);
+      editCurrent.append(row);
+    }
+    editComparison.hidden = !editCurrent.childElementCount;
+  }
+
+  editDialog.addEventListener("cancel", event => {
+    if (editInputs.disabled) event.preventDefault();
+  });
   editDialog.addEventListener("close", () => {
     $("edit-form").reset();
     $("edit-tags").replaceChildren();
-    editTarget = null;
+    editCurrent.replaceChildren();
+    editComparison.hidden = true;
+    editReload.hidden = true;
+    editSave.disabled = false;
+    editSave.textContent = "Save changes";
+    editTarget = editBase = null;
   });
   els.list.addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-edit]");
@@ -739,12 +805,10 @@ import { Call } from "/wails/runtime.js";
     state.moving = true;
     button.disabled = true;
     try {
-      const draft = await Call.ByName("main.BookmarkView.PreviewEdit", bookmark.path, bookmark.revision);
+      const preview = await Call.ByName("main.BookmarkView.PreviewEdit", bookmark.path, bookmark.revision);
       editTarget = bookmark;
-      for (const field of editFields) $(`edit-${field}`).value = draft[field];
-      const names = new Set([...draft.tags, ...draft.available_tags]);
-      $("edit-tags").replaceChildren(...Array.from(names, name => new Option(name, name, false, draft.tags.includes(name))));
-      $("edit-status").textContent = "";
+      showEditPreview(preview);
+      editStatus.textContent = "";
       editDialog.showModal();
     } catch (error) {
       report(error.message);
@@ -753,11 +817,49 @@ import { Call } from "/wails/runtime.js";
       state.moving = false;
     }
   });
-  onWrite(editDialog, $("edit-form"), $("edit-status"), async () => {
-    const changes = Object.fromEntries(editFields.map(field => [field, $(`edit-${field}`).value]));
-    changes.tags = Array.from($("edit-tags").selectedOptions, option => option.value);
-    await Call.ByName("main.BookmarkView.EditBookmark", editTarget.path, editTarget.revision, changes);
-    return "Bookmark updated.";
+  editReload.addEventListener("click", async () => {
+    editInputs.disabled = true;
+    editStatus.textContent = "Loading the on-disk version…";
+    try {
+      const snapshot = await Call.ByName("main.BookmarkView.List");
+      if (!snapshot) throw new Error("Could not read the vault.");
+      state.data = snapshot;
+      render();
+      const bookmark = snapshot.bookmarks.find(b => b.path === editTarget.path && b.kind === "filed" && b.revision && !b.trashed_from);
+      if (!bookmark) throw new Error("This bookmark is no longer editable at this path.");
+      const preview = await Call.ByName("main.BookmarkView.PreviewEdit", bookmark.path, bookmark.revision);
+      const changes = bookmarkChanges(editBase, readDraft());
+      showEditPreview(preview, changes);
+      editTarget = bookmark;
+      compareDraft();
+      editReload.hidden = true;
+      editSave.disabled = false;
+      editSave.textContent = "Save my changes";
+      editStatus.textContent = editComparison.hidden
+        ? "Reloaded. Your draft matches the on-disk version."
+        : "Reloaded. Your draft changes are still in the editor. Compare them with the on-disk values before saving.";
+    } catch (error) {
+      editStatus.textContent = `Could not reload: ${error.message} Your draft is still here.`;
+    } finally {
+      editInputs.disabled = false;
+      if (!editReload.hidden) editReload.focus();
+      else if (!editComparison.hidden) $("edit-comparison-heading").focus();
+      else $("edit-title").focus();
+    }
+  });
+  onWrite(editDialog, $("edit-form"), editStatus, async () => {
+    if (editSave.disabled) return null;
+    const changes = bookmarkChanges(editBase, readDraft());
+    if (!Object.keys(changes).length) return "No changes to save.";
+    const stale = await Call.ByName("main.BookmarkView.EditBookmark", editTarget.path, editTarget.revision, changes);
+    if (!stale) return "Bookmark updated.";
+    editStatus.textContent = "This bookmark changed on disk. Reload to compare it with your draft.";
+    editSave.disabled = true;
+    editReload.hidden = false;
+    editCurrent.replaceChildren();
+    editComparison.hidden = true;
+    requestAnimationFrame(() => editReload.focus());
+    return null;
   });
 
   // ---------- boot ----------

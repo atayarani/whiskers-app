@@ -44,11 +44,17 @@ func (v *BookmarkView) PreviewEdit(ctx context.Context, path, revision string) (
 	return v.desktopRequest(ctx, http.MethodGet, "edit?"+query.Encode(), nil)
 }
 
-func (v *BookmarkView) EditBookmark(ctx context.Context, path, revision string, changes vault.BookmarkChanges) error {
+var errBookmarkChanged = errors.New("bookmark changed on disk")
+
+// EditBookmark returns true when the desktop needs to reload before saving.
+func (v *BookmarkView) EditBookmark(ctx context.Context, path, revision string, changes vault.BookmarkChanges) (bool, error) {
 	_, err := v.desktopRequest(ctx, http.MethodPatch, "edit", map[string]any{
 		"vault": v.vault, "path": path, "revision": revision, "changes": changes,
 	})
-	return err
+	if errors.Is(err, errBookmarkChanged) {
+		return true, nil
+	}
+	return false, err
 }
 
 func (v *BookmarkView) desktopRequest(ctx context.Context, method, endpoint string, input any) (json.RawMessage, error) {
@@ -78,6 +84,9 @@ func (v *BookmarkView) desktopRequest(ctx context.Context, method, endpoint stri
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNoContent {
 		return nil, nil
+	}
+	if resp.StatusCode == http.StatusConflict && resp.Header.Get("X-Whiskers-Conflict") == "bookmark-changed" {
+		return nil, errBookmarkChanged
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		message, _ := io.ReadAll(io.LimitReader(resp.Body, 256))

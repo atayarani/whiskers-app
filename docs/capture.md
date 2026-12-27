@@ -142,7 +142,7 @@ A duplicate capture does not add a record. Filing does not add vocabulary. It pr
 
 Use a managed test vault to edit a filed bookmark. Select **Edit…** on the bookmark. The editor can change the title, URL, description, tags, and private notes. It keeps the same Markdown path. You can add registered tags or retain existing tags that are not registered.
 
-The desktop reads private notes through an authorized edit preview. Browser capture responses and general snapshots do not include private notes. If the revision changes, the companion rejects the save. The editor keeps the draft so you can copy it before closing the editor and reloading.
+The desktop reads private notes through an authorized edit preview. Browser capture responses and general snapshots do not include private notes. If the revision changes, the companion rejects the save. Select **Reload** to read the on-disk version without saving. The editor keeps the fields you changed and updates the other fields from disk. Compare your changes with **On-disk values**. Select a **Use on-disk** button to discard your change to that field. Select **Save my changes** to save the remaining changes. If reload fails, the editor keeps your draft and does not enable Save.
 
 ## Move a filed bookmark in the desktop demo
 
