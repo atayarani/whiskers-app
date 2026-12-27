@@ -149,8 +149,8 @@ func fileCaptureFields(raw []byte, tags []string) ([]byte, error) {
 		closing++
 	}
 	body := raw[closing:]
-	if len(body) == 0 || bytes.Contains(body, []byte("<!-- /llm-managed -->")) {
+	if len(body) == 0 || bytes.Contains(body, []byte(notesMarker)) {
 		return bytes.Join([][]byte{raw[:start+end[0]], []byte("tags: "), line, eol, raw[start+end[0]:]}, nil), nil
 	}
-	return bytes.Join([][]byte{raw[:start+end[0]], []byte("tags: "), line, eol, raw[start+end[0] : closing], []byte("<!-- /llm-managed -->"), eol, body}, nil), nil
+	return bytes.Join([][]byte{raw[:start+end[0]], []byte("tags: "), line, eol, raw[start+end[0] : closing], []byte(notesMarker), eol, body}, nil), nil
 }

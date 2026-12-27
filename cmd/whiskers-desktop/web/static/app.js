@@ -336,6 +336,9 @@ import { Call } from "/wails/runtime.js";
       const fileButton = state.canFileCapture && isInbox && b.revision
         ? `<button class="bookmark-action" type="button" data-file="${escapeHTML(b.path)}" aria-label="File: ${escapeHTML(displayTitle)}">File…</button>`
         : "";
+      const editButton = state.canFileCapture && b.kind === "filed" && b.revision && !b.trashed_from
+        ? `<button class="bookmark-action" type="button" data-edit="${escapeHTML(b.path)}" aria-label="Edit: ${escapeHTML(displayTitle)}">Edit…</button>`
+        : "";
       return `<article class="bm-card${isInbox ? " inbox" : ""}${isTrash ? " trash" : ""}">
   <div class="bm-thumb no-host" aria-hidden="true">${escapeHTML((b.host?.[0] || "·").toUpperCase())}</div>
   <div class="bm-body">
@@ -353,7 +356,7 @@ import { Call } from "/wails/runtime.js";
       <span>${escapeHTML(captured)}</span>
     </div>
   </div>
-  ${fileButton || actionButton ? `<div class="bookmark-actions">${fileButton}${actionButton}</div>` : ""}
+  ${fileButton || editButton || actionButton ? `<div class="bookmark-actions">${fileButton}${editButton}${actionButton}</div>` : ""}
 </article>`;
     }).join("");
     els.list.innerHTML = html;
@@ -705,6 +708,43 @@ import { Call } from "/wails/runtime.js";
     const tags = Array.from($("filing-tags").selectedOptions, option => option.value);
     const result = await Call.ByName("main.BookmarkView.FileCapture", filing.path, filing.revision, $("filing-collection").value, tags);
     return `Filed ${result.path}.`;
+  });
+
+  const editDialog = $("edit-dialog");
+  const editFields = ["title", "url", "description", "notes"];
+  let editTarget;
+  editDialog.addEventListener("close", () => {
+    $("edit-form").reset();
+    $("edit-tags").replaceChildren();
+    editTarget = null;
+  });
+  els.list.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-edit]");
+    if (!button || !state.canFileCapture || state.moving) return;
+    const bookmark = state.data.bookmarks.find(b => b.path === button.dataset.edit);
+    if (!bookmark) return;
+    state.moving = true;
+    button.disabled = true;
+    try {
+      const draft = await Call.ByName("main.BookmarkView.PreviewEdit", bookmark.path, bookmark.revision);
+      editTarget = bookmark;
+      for (const field of editFields) $(`edit-${field}`).value = draft[field];
+      const names = new Set([...draft.tags, ...draft.available_tags]);
+      $("edit-tags").replaceChildren(...Array.from(names, name => new Option(name, name, false, draft.tags.includes(name))));
+      $("edit-status").textContent = "";
+      editDialog.showModal();
+    } catch (error) {
+      report(error.message);
+    } finally {
+      button.disabled = false;
+      state.moving = false;
+    }
+  });
+  onWrite(editDialog, $("edit-form"), $("edit-status"), async () => {
+    const changes = Object.fromEntries(editFields.map(field => [field, $(`edit-${field}`).value]));
+    changes.tags = Array.from($("edit-tags").selectedOptions, option => option.value);
+    await Call.ByName("main.BookmarkView.EditBookmark", editTarget.path, editTarget.revision, changes);
+    return "Bookmark updated.";
   });
 
   // ---------- boot ----------

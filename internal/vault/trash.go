@@ -76,11 +76,13 @@ func (v *Vault) move(name, revision string, restore bool) error {
 
 // Stage the original before publication. A failed move puts it back without overwriting another file.
 func (v *Vault) moveFile(b Bookmark, destination string, update func([]byte) ([]byte, error)) (err error) {
-	if _, err := v.Lstat(destination); !errors.Is(err, fs.ErrNotExist) {
-		if err == nil {
-			return ErrMoveConflict
+	if destination != b.Path {
+		if _, err := v.Lstat(destination); !errors.Is(err, fs.ErrNotExist) {
+			if err == nil {
+				return ErrMoveConflict
+			}
+			return err
 		}
-		return err
 	}
 	stage := path.Join(path.Dir(b.Path), ".whiskers-move-"+rand.Text())
 	if err := v.Mkdir(stage, 0700); err != nil {
@@ -133,6 +135,13 @@ func (v *Vault) moveFile(b Bookmark, destination string, update func([]byte) ([]
 	}
 	if err := errors.Join(err, file.Close()); err != nil {
 		return err
+	}
+	current, err := v.ReadFile(original)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(current, raw) {
+		return ErrMoveConflict
 	}
 	return v.Link(output, destination)
 }

@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/atayarani/whiskers/internal/vault"
 )
 
 func (v *BookmarkView) CanFileCapture() bool {
@@ -17,22 +19,34 @@ func (v *BookmarkView) CanFileCapture() bool {
 }
 
 func (v *BookmarkView) CaptureURL(ctx context.Context, rawURL, title string) (json.RawMessage, error) {
-	return v.filingRequest(ctx, http.MethodPost, "captures", map[string]string{"vault": v.vault, "url": rawURL, "title": title})
+	return v.desktopRequest(ctx, http.MethodPost, "captures", map[string]string{"vault": v.vault, "url": rawURL, "title": title})
 }
 
 func (v *BookmarkView) FilingOptions(ctx context.Context) (json.RawMessage, error) {
-	return v.filingRequest(ctx, http.MethodGet, "filing-options?vault="+url.QueryEscape(v.vault), nil)
+	return v.desktopRequest(ctx, http.MethodGet, "filing-options?vault="+url.QueryEscape(v.vault), nil)
 }
 
 func (v *BookmarkView) FileCapture(ctx context.Context, path, revision, collection string, tags []string) (json.RawMessage, error) {
-	return v.filingRequest(ctx, http.MethodPost, "filing", map[string]any{
+	return v.desktopRequest(ctx, http.MethodPost, "filing", map[string]any{
 		"vault": v.vault, "path": path, "revision": revision, "collection": collection, "tags": tags,
 	})
 }
 
-func (v *BookmarkView) filingRequest(ctx context.Context, method, endpoint string, input any) (json.RawMessage, error) {
+func (v *BookmarkView) PreviewEdit(ctx context.Context, path, revision string) (json.RawMessage, error) {
+	query := url.Values{"vault": {v.vault}, "path": {path}, "revision": {revision}}
+	return v.desktopRequest(ctx, http.MethodGet, "edit?"+query.Encode(), nil)
+}
+
+func (v *BookmarkView) EditBookmark(ctx context.Context, path, revision string, changes vault.BookmarkChanges) error {
+	_, err := v.desktopRequest(ctx, http.MethodPatch, "edit", map[string]any{
+		"vault": v.vault, "path": path, "revision": revision, "changes": changes,
+	})
+	return err
+}
+
+func (v *BookmarkView) desktopRequest(ctx context.Context, method, endpoint string, input any) (json.RawMessage, error) {
 	if !v.CanFileCapture() {
-		return nil, errors.New("desktop capture and filing require a managed test vault")
+		return nil, errors.New("desktop writes require a managed test vault")
 	}
 	var body io.Reader
 	if input != nil {

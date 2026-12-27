@@ -167,23 +167,23 @@ body {
 
 #add-bookmark { margin: 8px 12px 0; }
 
-#capture-dialog, #filing-dialog {
+#capture-dialog, #filing-dialog, #edit-dialog {
   width: min(28rem, 90vw);
   color: var(--fg);
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-#capture-dialog form, #filing-dialog form { display: grid; gap: 8px; }
-#capture-dialog h2, #filing-dialog h2, #capture-dialog p, #filing-dialog p { margin: 0; overflow-wrap: anywhere; }
-#capture-dialog input, #filing-dialog select, .dialog-actions button, #add-bookmark {
+:is(#capture-dialog, #filing-dialog, #edit-dialog) form { display: grid; gap: 8px; }
+:is(#capture-dialog, #filing-dialog, #edit-dialog) :is(h2, p) { margin: 0; overflow-wrap: anywhere; }
+:is(#capture-dialog, #filing-dialog, #edit-dialog) :is(input, select, textarea, button), #add-bookmark {
   color: var(--fg);
   background: var(--chip-bg);
   border: 1px solid var(--border);
   padding: 5px 8px;
   font: inherit;
 }
-#capture-dialog :focus-visible, #filing-dialog :focus-visible, #add-bookmark:focus-visible {
+:is(#capture-dialog, #filing-dialog, #edit-dialog) :focus-visible, #add-bookmark:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

@@ -156,6 +156,9 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 			case "/v1/desktop/captures", "/v1/desktop/filing", "/v1/desktop/filing-options":
 				vault.handleDesktopFiling(w, r, desktopToken)
 				return
+			case "/v1/desktop/edit":
+				vault.handleDesktopEdit(w, r, desktopToken)
+				return
 			}
 		}
 		if r.URL.Path != "/bookmarks.json" {

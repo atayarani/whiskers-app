@@ -138,6 +138,12 @@ Use the same managed test companion and desktop commands as in [Trash and restor
 
 A duplicate capture does not add a record. Filing does not add vocabulary. It preserves the capture metadata and private notes. If the capture has no notes marker, filing marks its old body as private. Reload after a conflict and review the current record before filing again.
 
+## Edit a filed bookmark in the desktop demo
+
+Use a managed test vault to edit a filed bookmark. Select **Edit…** on the bookmark. The editor can change the title, URL, description, tags, and private notes. It keeps the same Markdown path. You can add registered tags or retain existing tags that are not registered.
+
+The desktop reads private notes through an authorized edit preview. Browser capture responses and general snapshots do not include private notes. If the revision changes, the companion rejects the save. The editor keeps the draft so you can copy it before closing the editor and reloading.
+
 ## Desktop write contract
 
 The portable Finder app can browse with its one-shot snapshot helper. The helper does not need a network listener or a token. Keep that read path independent of the companion service.
@@ -149,7 +155,7 @@ The desktop sends all edits to one write-enabled companion for the selected vaul
 3. Authenticate the request before taking the companion's vault mutex. Under that mutex, check the vault identity, current revision, and destination before writing. Keep the lock through publication or rollback.
 4. Treat a conflict as a request to reload and review. Keep the user's unsaved input. Do not retry the write automatically with a newer revision.
 
-Trash and restore already use snapshot revisions and return HTTP `409` on a stale revision. Their request vault identity check runs before the mutex because the companion's open vault does not change. Future edits must recheck the exact staged bytes before publication. A bulk change must revalidate every affected file before applying the preview.
+Trash and restore already use snapshot revisions and return HTTP `409` on a stale revision. Their request vault identity check runs before the mutex because the companion's open vault does not change. Bookmark edits recheck the exact staged bytes before publication. A bulk change must revalidate every affected file before applying the preview.
 
 The companion uses a mutex to serialize requests in one process. A companion with a capture or desktop management token also takes an exclusive OS advisory lock on the opened vault directory before it starts listening. It holds the lock until it exits. A second write-enabled companion fails on the same vault, even on another port or through a symlink. No lock file is created. Read-only companions and the Finder helper do not take the lock.
 

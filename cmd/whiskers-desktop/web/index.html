@@ -73,6 +73,27 @@
       </div>
     </form>
   </dialog>
+  <dialog id="edit-dialog" aria-labelledby="edit-heading">
+    <form id="edit-form">
+      <h2 id="edit-heading">Edit bookmark</h2>
+      <label for="edit-title">Title</label>
+      <input id="edit-title" type="text" autofocus>
+      <label for="edit-url">URL</label>
+      <input id="edit-url" type="url" required>
+      <label for="edit-description">Description</label>
+      <textarea id="edit-description" rows="3"></textarea>
+      <label for="edit-tags">Tags</label>
+      <select id="edit-tags" multiple size="4" aria-describedby="edit-tags-hint"></select>
+      <small id="edit-tags-hint">Hold Command to select more than one tag.</small>
+      <label for="edit-notes">Private notes</label>
+      <textarea id="edit-notes" rows="4"></textarea>
+      <p id="edit-status" role="status"></p>
+      <div class="dialog-actions">
+        <button type="submit">Save changes</button>
+        <button type="submit" formmethod="dialog" formnovalidate>Cancel</button>
+      </div>
+    </form>
+  </dialog>
   <div class="loading" id="loading">loading…</div>
   <script type="module" src="/static/app.js"></script>
   <script type="module" src="/ghostty.mjs"></script>

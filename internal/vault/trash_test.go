@@ -46,6 +46,25 @@ func TestMoveRollsBackAnEditAfterListing(t *testing.T) {
 	if got, err := v.ReadFile(source); err != nil || string(got) != edited {
 		t.Fatalf("rollback did not keep the external edit: %v", err)
 	}
+	file, err := v.OpenFile(source, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	b := data.Bookmarks[0]
+	b.Revision = Revision([]byte(edited))
+	const lateEdit = "\nExternal edit during staging."
+	if err := v.moveFile(b, source, func(raw []byte) ([]byte, error) {
+		if _, err := file.WriteString(lateEdit); err != nil {
+			return nil, err
+		}
+		return updateTrashFields(raw, "_inbox", false)
+	}); !errors.Is(err, ErrMoveConflict) {
+		t.Fatalf("expected staged edit conflict, got %v", err)
+	}
+	if got, err := v.ReadFile(source); err != nil || string(got) != edited+lateEdit {
+		t.Fatalf("in-place rollback did not keep the staged edit: %v", err)
+	}
 	if _, err := v.Lstat(destination); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("rejected move published a destination: %v", err)
 	}

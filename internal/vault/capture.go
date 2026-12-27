@@ -24,14 +24,18 @@ type CaptureResult struct {
 	Path   string `json:"path"`
 }
 
+func validCaptureURL(rawURL string) bool {
+	link, err := url.Parse(rawURL)
+	return err == nil && (link.Scheme == "http" || link.Scheme == "https") && link.Hostname() != "" && link.User == nil && !strings.ContainsFunc(rawURL, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	})
+}
+
 // Capture saves a URL to the inbox unless the vault already contains it.
 // The caller must serialize writes for this vault.
 func (v *Vault) Capture(rawURL, title, source string) (CaptureResult, error) {
 	rawURL = strings.TrimSpace(rawURL)
-	link, err := url.Parse(rawURL)
-	if err != nil || (link.Scheme != "http" && link.Scheme != "https") || link.Hostname() == "" || link.User != nil || strings.ContainsFunc(rawURL, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsControl(r)
-	}) {
+	if !validCaptureURL(rawURL) {
 		return CaptureResult{}, ErrInvalidCaptureURL
 	}
 	title = strings.Join(strings.Fields(title), " ")

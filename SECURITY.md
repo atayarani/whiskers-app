@@ -8,13 +8,13 @@ The portable Finder app reads the selected vault through a bundled helper that r
 
 - **Loopback only.** The companion listens only on `127.0.0.1` and rejects requests whose `Host` header does not match its listening address. This blocks DNS rebinding.
 - **Unauthenticated local reads.** `GET /bookmarks.json` does not require a token. Any local program that reaches `127.0.0.1:<port>` without an `Origin` header can read the active vault snapshot, including titles, URLs, tags, collections, and managed descriptions. Do not run Whiskers on a shared or untrusted host.
-- **Browser origin isolation.** The companion rejects any request with an `Origin` header on `/bookmarks.json`, `/v1/trash`, and `/v1/restore`. On `POST /v1/captures`, it accepts only the single configured `WHISKERS_CAPTURE_ORIGIN` (`chrome-extension://<32-char-id>`). Web pages cannot read or modify the vault.
+- **Browser origin isolation.** The companion rejects requests with an `Origin` header except on the browser capture route. On `POST /v1/captures`, it accepts only the single configured `WHISKERS_CAPTURE_ORIGIN` (`chrome-extension://<32-char-id>`). Web pages cannot read or modify the vault.
 - **Strict desktop client.** The desktop disables environment HTTP proxies, rejects redirects, caps snapshot responses at 8 MiB, and verifies that the companion serves the exact expected vault path. Its web view uses a strict Content Security Policy (`default-src 'self'`) and loads no remote assets.
 
 ## Write capabilities and tokens
 
 - **Read-only by default.** Write endpoints stay disabled until their tokens are explicitly configured.
-- **Separate 256-bit tokens.** Capture (`-capture-token-file` or `WHISKERS_CAPTURE_TOKEN`) and desktop management (`WHISKERS_DESKTOP_TOKEN`) each require 64 hexadecimal characters and must use different values. A browser capture token cannot trigger Trash, restore, or desktop filing. Desktop capture and filing require a managed test vault.
+- **Separate 256-bit tokens.** Capture (`-capture-token-file` or `WHISKERS_CAPTURE_TOKEN`) and desktop management (`WHISKERS_DESKTOP_TOKEN`) each require 64 hexadecimal characters and must use different values. A browser capture token cannot authorize desktop management. Desktop capture, filing, and editing require a managed test vault.
 - **Private token files.** `-capture-token-file` requires an absolute path to a non-symlink regular file with no group or other permissions (`mode & 0077 == 0`). Prefer `-capture-token-file` over environment variables for long-running services so tokens stay out of plists and process environments.
 - **Read-only Finder bundles.** Both the portable DMG app and the local vault-bound app ignore `WHISKERS_DESKTOP_TOKEN`. Neither contains a pairing token.
 - **Browser token storage.** The Chrome extension saves its capture token in `chrome.storage.local` (not `chrome.storage.sync`), scoped to that local browser profile. Avoid pasting tokens through synced or shared clipboards.
@@ -26,7 +26,7 @@ The portable Finder app reads the selected vault through a bundled helper that r
 - **Path confinement.** Companion reads and writes run inside Go's `os.Root`. Symlinks inside the vault are skipped or rejected.
 - **Reversible moves.** Trash and restore require an exact SHA-256 file revision, refuse to overwrite an existing destination, preserve notes below `<!-- /llm-managed -->` on restore, and never permanently delete files.
 - **Single-companion lock.** A write-enabled companion takes an exclusive advisory lock on the vault directory before listening. A second companion with writes enabled cannot take the same lock. Read-only processes do not take the lock. Older companions and external editors do not honor it.
-- **Private notes and local artifacts.** Keep your vault and its Git history outside this repository. Put private notes below `<!-- /llm-managed -->`; without that marker, the reader can display the full Markdown body. Do not distribute local `.app` bundles because `Contents/Resources/*-target.json` embeds your local vault path.
+- **Private notes and local artifacts.** Only the authorized desktop edit preview returns private notes. Keep your vault and its Git history outside this repository. Put private notes below `<!-- /llm-managed -->`; without that marker, the reader can display the full Markdown body. Do not distribute local `.app` bundles because `Contents/Resources/*-target.json` embeds your local vault path.
 
 ## Reporting a vulnerability
 

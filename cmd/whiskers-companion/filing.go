@@ -91,14 +91,14 @@ func (v *companionVault) handleDesktopFiling(w http.ResponseWriter, r *http.Requ
 
 func writeDesktopResult(w http.ResponseWriter, result any, err error, status int) {
 	switch {
-	case errors.Is(err, vault.ErrInvalidCaptureURL):
+	case errors.Is(err, vault.ErrInvalidCaptureURL), errors.Is(err, vault.ErrDescriptionMarker):
 		http.Error(w, err.Error(), http.StatusBadRequest)
-	case errors.Is(err, vault.ErrFilingOptions):
+	case errors.Is(err, vault.ErrFilingOptions), errors.Is(err, vault.ErrEditTags), errors.Is(err, vault.ErrDuplicateURL):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, vault.ErrMoveConflict), errors.Is(err, fs.ErrExist), errors.Is(err, fs.ErrNotExist):
 		http.Error(w, "bookmark changed, destination exists, or collection is missing; reload before trying again", http.StatusConflict)
 	case err != nil:
-		log.Printf("desktop capture or filing: %v", err)
+		log.Printf("desktop management request failed: %v", err)
 		http.Error(w, "could not complete the desktop request", http.StatusInternalServerError)
 	default:
 		w.Header().Set("Content-Type", "application/json")

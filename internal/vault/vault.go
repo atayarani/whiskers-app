@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	testMarker = "# Bookmarks Vault — Test Fixture"
-	liveMarker = "# Bookmarks Vault — Agent Contract"
+	testMarker  = "# Bookmarks Vault — Test Fixture"
+	liveMarker  = "# Bookmarks Vault — Agent Contract"
+	notesMarker = "<!-- /llm-managed -->"
 )
 
 var errMalformedBookmark = errors.New("malformed bookmark")
@@ -293,7 +294,7 @@ func readBookmark(tree fs.FS, name, dir, kind string) (Bookmark, error) {
 		} else if b.Status == "" {
 			b.Status = "active"
 		}
-		managed, _, _ := strings.Cut(body, "<!-- /llm-managed -->")
+		managed, _, _ := strings.Cut(body, notesMarker)
 		if managed = strings.TrimSpace(managed); managed != "" {
 			b.Blurb = managed
 		}
