@@ -11,6 +11,7 @@ import { Call } from "/wails/runtime.js";
   const state = {
     data: null,           // { vault, totals, collections, tags, hosts, bookmarks }
     canManage: false,
+    canFileCapture: false,
     moving: false,
     selectedCollection: null,  // null = all
     search: "",
@@ -79,6 +80,7 @@ import { Call } from "/wails/runtime.js";
   const els = {
     refresh: $("refresh"),
     chooseVault: $("choose-vault"),
+    addBookmark: $("add-bookmark"),
     search: $("search"),
     totals: $("totals"),
     sortToggle: $("sort-toggle"),
@@ -331,6 +333,9 @@ import { Call } from "/wails/runtime.js";
       const actionButton = state.canManage && b.revision && (!isTrash || b.trashed_from)
         ? `<button class="bookmark-action" type="button" data-move="${action}" data-path="${escapeHTML(b.path)}" aria-label="${actionLabel}: ${escapeHTML(displayTitle)}">${actionLabel}</button>`
         : "";
+      const fileButton = state.canFileCapture && isInbox && b.revision
+        ? `<button class="bookmark-action" type="button" data-file="${escapeHTML(b.path)}" aria-label="File: ${escapeHTML(displayTitle)}">File…</button>`
+        : "";
       return `<article class="bm-card${isInbox ? " inbox" : ""}${isTrash ? " trash" : ""}">
   <div class="bm-thumb no-host" aria-hidden="true">${escapeHTML((b.host?.[0] || "·").toUpperCase())}</div>
   <div class="bm-body">
@@ -348,7 +353,7 @@ import { Call } from "/wails/runtime.js";
       <span>${escapeHTML(captured)}</span>
     </div>
   </div>
-  ${actionButton}
+  ${fileButton || actionButton ? `<div class="bookmark-actions">${fileButton}${actionButton}</div>` : ""}
 </article>`;
     }).join("");
     els.list.innerHTML = html;
@@ -625,6 +630,83 @@ import { Call } from "/wails/runtime.js";
     }
   });
 
+  // ---------- desktop capture and filing ----------
+
+  function report(message) {
+    els.moveStatus.textContent = message;
+    els.moveStatus.hidden = false;
+  }
+
+  function onWrite(dialog, form, status, submit) {
+    let busy = false;
+    dialog.addEventListener("cancel", (event) => { if (busy) event.preventDefault(); });
+    form.addEventListener("submit", async (event) => {
+      if (event.submitter?.formMethod === "dialog") return;
+      event.preventDefault();
+      if (busy) return;
+      busy = true;
+      const buttons = Array.from(form.querySelectorAll("button:not(:disabled)"));
+      buttons.forEach(button => { button.disabled = true; });
+      status.textContent = "Saving…";
+      try {
+        const message = await submit();
+        form.reset();
+        dialog.close();
+        await loadData();
+        report(message);
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        busy = false;
+        buttons.forEach(button => { button.disabled = false; });
+      }
+    });
+  }
+
+  const captureDialog = $("capture-dialog");
+  els.addBookmark.addEventListener("click", () => {
+    $("capture-status").textContent = "";
+    captureDialog.showModal();
+  });
+  onWrite(captureDialog, $("capture-form"), $("capture-status"), async () => {
+    const result = await Call.ByName("main.BookmarkView.CaptureURL", $("capture-url").value, $("capture-title").value);
+    if (result.status === "duplicate") return "This URL is already in the vault.";
+    state.selectedCollection = "_inbox";
+    state.viz = "list";
+    return "Bookmark saved to the inbox.";
+  });
+
+  const filingDialog = $("filing-dialog");
+  let filing;
+  els.list.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-file]");
+    if (!button || !state.canFileCapture || state.moving) return;
+    const bookmark = state.data.bookmarks.find(b => b.path === button.dataset.file);
+    if (!bookmark) return;
+    state.moving = true;
+    button.disabled = true;
+    try {
+      const options = await Call.ByName("main.BookmarkView.FilingOptions");
+      if (!options.collections.length) throw new Error("This vault has no filing collections.");
+      filing = bookmark;
+      $("filing-bookmark").textContent = bookmark.title || bookmark.url;
+      $("filing-collection").replaceChildren(new Option("Choose a collection", ""), ...options.collections.map(name => new Option(name, name)));
+      $("filing-tags").replaceChildren(...options.tags.map(name => new Option(name, name)));
+      $("filing-status").textContent = "";
+      filingDialog.showModal();
+    } catch (error) {
+      report(error.message);
+    } finally {
+      button.disabled = false;
+      state.moving = false;
+    }
+  });
+  onWrite(filingDialog, $("filing-form"), $("filing-status"), async () => {
+    const tags = Array.from($("filing-tags").selectedOptions, option => option.value);
+    const result = await Call.ByName("main.BookmarkView.FileCapture", filing.path, filing.revision, $("filing-collection").value, tags);
+    return `Filed ${result.path}.`;
+  });
+
   // ---------- boot ----------
 
   els.chooseVault.addEventListener("click", async () => {
@@ -653,8 +735,18 @@ import { Call } from "/wails/runtime.js";
   Promise.all([
     Call.ByName("main.BookmarkView.CanManage"),
     Call.ByName("main.BookmarkView.CanChooseVault"),
-  ]).then(([canManage, canChooseVault]) => {
+    Call.ByName("main.BookmarkView.CanFileCapture"),
+  ]).then(async ([canManage, canChooseVault, canFileCapture]) => {
     state.canManage = canManage;
+    if (canFileCapture) {
+      try {
+        await Call.ByName("main.BookmarkView.FilingOptions");
+        state.canFileCapture = true;
+        els.addBookmark.hidden = false;
+      } catch (error) {
+        report(error.message);
+      }
+    }
     if (!canChooseVault) return loadData();
     els.chooseVault.hidden = false;
     els.refresh.disabled = true;

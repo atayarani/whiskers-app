@@ -1,6 +1,6 @@
 # Capture and optional writes
 
-Start with the [read-only demo](../README.md#try-it-without-a-personal-vault). The packaged desktop stays read-only. Only the companion writes files. Use one companion per vault. Stop the prior instance before restarting it with different settings.
+Start with the [read-only demo](../README.md#try-it-without-a-personal-vault). The packaged desktop stays read-only. Only the companion writes files. Use one write-enabled companion per vault. Stop the prior instance before restarting it with different settings.
 
 ## Chrome capture for a personal vault
 
@@ -123,6 +123,21 @@ unset desktop_token companion_pid
 
 Restore requires the original collection and refuses to overwrite a file. Reload after external edits. The companion has no permanent delete action. Keep any `.whiskers-move-*` recovery directory if a move fails. Check the companion log before attempting manual recovery.
 
+## Add and file bookmarks in the desktop demo
+
+Use the same managed test companion and desktop commands as in [Trash and restore in the demo](#trash-and-restore-in-the-demo). These controls require `-test-vault` and a desktop management token. The Finder bundle, the live vault, and the Chrome capture token cannot use the new controls.
+
+1. Add `tags: [{name: reference}]` to a new `tags.yaml` in the demo vault if it has no vocabulary file.
+2. Select **Add bookmark…** in the desktop sidebar.
+3. Enter an HTTP or HTTPS URL and an optional title.
+4. Select **Save to inbox**.
+5. Select **File…** on that inbox record.
+6. Choose an existing collection.
+7. Select any existing tags you want to use.
+8. Select **File bookmark**.
+
+A duplicate capture does not add a record. Filing does not add vocabulary. It preserves the capture metadata and private notes. If the capture has no notes marker, filing marks its old body as private. Reload after a conflict and review the current record before filing again.
+
 ## Desktop write contract
 
 The portable Finder app can browse with its one-shot snapshot helper. The helper does not need a network listener or a token. Keep that read path independent of the companion service.
@@ -136,6 +151,8 @@ The desktop sends all edits to one write-enabled companion for the selected vaul
 
 Trash and restore already use snapshot revisions and return HTTP `409` on a stale revision. Their request vault identity check runs before the mutex because the companion's open vault does not change. Future edits must recheck the exact staged bytes before publication. A bulk change must revalidate every affected file before applying the preview.
 
-The current mutex serializes only requests in one process. Run only one write-enabled companion per vault today. Before adding new desktop edit operations, require an exclusive OS advisory lock tied to the opened vault directory. Take it before accepting writes and hold it until the companion exits. A second writer must fail even on a different port or through a path alias. Readers do not need that lock.
+The companion uses a mutex to serialize requests in one process. A companion with a capture or desktop management token also takes an exclusive OS advisory lock on the opened vault directory before it starts listening. It holds the lock until it exits. A second write-enabled companion fails on the same vault, even on another port or through a symlink. No lock file is created. Read-only companions and the Finder helper do not take the lock.
+
+Stop any older write-enabled companion before starting this version. Older versions do not take the lock.
 
 Obsidian and external agents do not take the companion lock. Revision checks and no-overwrite publication protect against detected conflicts. They do not make concurrent changes from external tools atomic.

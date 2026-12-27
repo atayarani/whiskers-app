@@ -22,6 +22,7 @@ type BookmarkView struct {
 	vault    string
 	token    string
 	portable *portableReader
+	testMode bool
 }
 
 func newBookmarkView(base, vault, token string) *BookmarkView {

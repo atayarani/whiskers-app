@@ -2,12 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/atayarani/desktop-kit/companion"
@@ -16,7 +18,8 @@ import (
 
 type companionVault struct {
 	*vault.Vault
-	// This lock covers one companion process. Use a vault lock before supporting multiple writers.
+	testMode bool
+	// Serialize requests inside the process that holds the writer lock.
 	mu sync.Mutex
 }
 
@@ -34,7 +37,7 @@ func openConfiguredVault(test, live string) (*companionVault, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &companionVault{Vault: root}, nil
+	return &companionVault{Vault: root, testMode: test != ""}, nil
 }
 
 func main() {
@@ -74,21 +77,45 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := run(vault, *port, token, os.Getenv("WHISKERS_CAPTURE_ORIGIN"), os.Getenv("WHISKERS_DESKTOP_TOKEN")); err != nil {
+	origin, desktopToken := os.Getenv("WHISKERS_CAPTURE_ORIGIN"), os.Getenv("WHISKERS_DESKTOP_TOKEN")
+	if desktopToken != "" && (!validCaptureToken(desktopToken) || desktopToken == token) {
+		log.Fatal("WHISKERS_DESKTOP_TOKEN must contain 64 hex characters and differ from the capture token")
+	}
+	if token != "" && !validCaptureToken(token) {
+		log.Fatal("capture token must contain 64 hex characters")
+	}
+	if origin != "" && (token == "" || !companion.ValidExtensionOrigin(origin)) {
+		log.Fatal("WHISKERS_CAPTURE_ORIGIN requires a capture token and a chrome-extension:// origin")
+	}
+	if token != "" || desktopToken != "" {
+		lock, err := vault.lockWriter()
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer lock.Close()
+	}
+	if err := serve(vault, *port, token, origin, desktopToken); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(vault *companionVault, port int, token, origin, desktopToken string) error {
-	if desktopToken != "" && (!validCaptureToken(desktopToken) || desktopToken == token) {
-		return fmt.Errorf("WHISKERS_DESKTOP_TOKEN must contain 64 hex characters and differ from the capture token")
+func (v *companionVault) lockWriter() (*os.File, error) {
+	// Lock the opened directory, not its path or a removable lock file.
+	dir, err := v.Open(".")
+	if err != nil {
+		return nil, fmt.Errorf("open vault directory for writer lock: %w", err)
 	}
-	if token != "" && !validCaptureToken(token) {
-		return fmt.Errorf("capture token must contain 64 hex characters")
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		dir.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, errors.New("a write-enabled companion already holds the vault lock")
+		}
+		return nil, fmt.Errorf("take vault writer lock: %w", err)
 	}
-	if origin != "" && (token == "" || !companion.ValidExtensionOrigin(origin)) {
-		return fmt.Errorf("WHISKERS_CAPTURE_ORIGIN requires a capture token and a chrome-extension:// origin")
-	}
+	return dir, nil
+}
+
+func serve(vault *companionVault, port int, token, origin, desktopToken string) error {
 	listener, err := companion.ListenLoopback(port)
 	if err != nil {
 		return err
@@ -123,6 +150,13 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 		if desktopToken != "" && (r.URL.Path == "/v1/trash" || r.URL.Path == "/v1/restore") {
 			vault.handleMove(w, r, desktopToken)
 			return
+		}
+		if vault.testMode && desktopToken != "" {
+			switch r.URL.Path {
+			case "/v1/desktop/captures", "/v1/desktop/filing", "/v1/desktop/filing-options":
+				vault.handleDesktopFiling(w, r, desktopToken)
+				return
+			}
 		}
 		if r.URL.Path != "/bookmarks.json" {
 			http.NotFound(w, r)

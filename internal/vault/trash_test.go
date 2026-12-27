@@ -38,7 +38,9 @@ func TestMoveRollsBackAnEditAfterListing(t *testing.T) {
 	if err := v.WriteFile(source, []byte(edited), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := v.moveFile(data.Bookmarks[0], destination, false); !errors.Is(err, ErrMoveConflict) {
+	if err := v.moveFile(data.Bookmarks[0], destination, func(raw []byte) ([]byte, error) {
+		return updateTrashFields(raw, "_inbox", false)
+	}); !errors.Is(err, ErrMoveConflict) {
 		t.Fatalf("expected a move conflict, got %v", err)
 	}
 	if got, err := v.ReadFile(source); err != nil || string(got) != edited {

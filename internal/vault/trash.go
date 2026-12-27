@@ -69,11 +69,13 @@ func (v *Vault) move(name, revision string, restore bool) error {
 	if !info.IsDir() {
 		return ErrMoveConflict
 	}
-	return v.moveFile(b, path.Join(dir, path.Base(b.Path)), restore)
+	return v.moveFile(b, path.Join(dir, path.Base(b.Path)), func(raw []byte) ([]byte, error) {
+		return updateTrashFields(raw, b.Collection, restore)
+	})
 }
 
 // Stage the original before publication. A failed move puts it back without overwriting another file.
-func (v *Vault) moveFile(b Bookmark, destination string, restore bool) (err error) {
+func (v *Vault) moveFile(b Bookmark, destination string, update func([]byte) ([]byte, error)) (err error) {
 	if _, err := v.Lstat(destination); !errors.Is(err, fs.ErrNotExist) {
 		if err == nil {
 			return ErrMoveConflict
@@ -115,7 +117,7 @@ func (v *Vault) moveFile(b Bookmark, destination string, restore bool) (err erro
 	if Revision(raw) != b.Revision {
 		return ErrMoveConflict
 	}
-	updated, err := updateTrashFields(raw, b.Collection, restore)
+	updated, err := update(raw)
 	if err != nil {
 		return err
 	}
