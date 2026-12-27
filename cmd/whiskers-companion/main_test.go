@@ -169,6 +169,8 @@ func TestCapture(t *testing.T) {
 		{body, "Bearer " + token, "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 403},
 		{body, "", origin, 401},
 		{`{"url":"file:///tmp/local.md"}`, "Bearer " + token, "", 400},
+		{`{"url":"https://user:pass@docs.example/guide"}`, "Bearer " + token, "", 400},
+		{`{"url":"https://docs.example/with space"}`, "Bearer " + token, "", 400},
 		{body + `{}`, "Bearer " + token, "", 400},
 		{`{"url":"https://docs.example","title":"` + strings.Repeat("x", 8192) + `"}`, "Bearer " + token, "", 400},
 	} {
@@ -183,10 +185,10 @@ func TestCapture(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		go func() { responses <- request(body, "Bearer "+token, "") }()
 	}
-	seen := map[int]captureResult{}
+	seen := map[int]vaultcore.CaptureResult{}
 	for i := 0; i < 2; i++ {
 		response := <-responses
-		var data captureResult
+		var data vaultcore.CaptureResult
 		if err := json.Unmarshal(response.Body.Bytes(), &data); err != nil {
 			t.Fatalf("HTTP %d: %s", response.Code, response.Body)
 		}
@@ -230,7 +232,7 @@ func TestCapture(t *testing.T) {
 		}
 	}
 	duplicate := request(`{"url":"https://docs.example/filed"}`, "Bearer "+token, origin)
-	var result captureResult
+	var result vaultcore.CaptureResult
 	if err := json.Unmarshal(duplicate.Body.Bytes(), &result); err != nil || duplicate.Code != 200 || result.Status != "duplicate" || result.Path != filedPath {
 		t.Fatalf("filed duplicate: HTTP %d, %s (%v)", duplicate.Code, duplicate.Body, err)
 	}

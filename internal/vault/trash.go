@@ -1,0 +1,163 @@
+package vault
+
+import (
+	"bytes"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"time"
+)
+
+// ErrMoveConflict means a move no longer matches the expected vault state.
+var ErrMoveConflict = errors.New("bookmark changed, destination exists, or original collection is missing")
+
+var (
+	frontmatterEnd = regexp.MustCompile(`(?m)^---\r?$`)
+	trashFields    = regexp.MustCompile(`(?m)^trashed_(?:from|at):[^\r\n]*\r?\n`)
+)
+
+// Trash moves a bookmark into Trash. The caller must serialize vault writes.
+func (v *Vault) Trash(name, revision string) error {
+	return v.move(name, revision, false)
+}
+
+// Restore moves a bookmark back from Trash. The caller must serialize vault writes.
+func (v *Vault) Restore(name, revision string) error {
+	return v.move(name, revision, true)
+}
+
+func (v *Vault) move(name, revision string, restore bool) error {
+	data, err := v.List()
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(data.Bookmarks, func(b Bookmark) bool { return b.Path == name })
+	if i < 0 {
+		return ErrMoveConflict
+	}
+	b := data.Bookmarks[i]
+	if b.Revision == "" || b.Revision != revision || restore != (b.Kind == "trash") {
+		return ErrMoveConflict
+	}
+	dir := "_trash"
+	if restore {
+		dir = b.TrashedFrom
+		if !slices.ContainsFunc(data.Collections, func(c Collection) bool {
+			return c.Name == dir && (c.Kind == "user" || dir == "_inbox")
+		}) {
+			return ErrMoveConflict
+		}
+	} else {
+		if b.TrashedFrom != "" || b.TrashedAt != "" {
+			return ErrMoveConflict
+		}
+		if err := v.Mkdir(dir, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	info, err := v.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return ErrMoveConflict
+	}
+	return v.moveFile(b, path.Join(dir, path.Base(b.Path)), restore)
+}
+
+// Stage the original before publication. A failed move puts it back without overwriting another file.
+func (v *Vault) moveFile(b Bookmark, destination string, restore bool) (err error) {
+	if _, err := v.Lstat(destination); !errors.Is(err, fs.ErrNotExist) {
+		if err == nil {
+			return ErrMoveConflict
+		}
+		return err
+	}
+	stage := path.Join(path.Dir(b.Path), ".whiskers-move-"+rand.Text())
+	if err := v.Mkdir(stage, 0700); err != nil {
+		return err
+	}
+	defer v.Remove(stage)
+	original := path.Join(stage, path.Base(b.Path))
+	if err := v.Rename(b.Path, original); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			if rollback := v.Link(original, b.Path); rollback != nil {
+				// Keep the original in the staging directory if its old path is occupied.
+				err = fmt.Errorf("move failed: %v; original retained at %s: %v", err, original, rollback)
+				return
+			}
+		}
+		if cleanup := v.Remove(original); cleanup != nil {
+			log.Printf("could not remove staged bookmark %s: %v", original, cleanup)
+		}
+	}()
+	info, err := v.Lstat(original)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return ErrMoveConflict
+	}
+	raw, err := fs.ReadFile(v.FS(), original)
+	if err != nil {
+		return err
+	}
+	if Revision(raw) != b.Revision {
+		return ErrMoveConflict
+	}
+	updated, err := updateTrashFields(raw, b.Collection, restore)
+	if err != nil {
+		return err
+	}
+	output := path.Join(stage, ".updated")
+	file, err := v.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	defer v.Remove(output)
+	_, err = file.Write(updated)
+	if err == nil {
+		err = file.Sync()
+	}
+	if err := errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	return v.Link(output, destination)
+}
+
+func updateTrashFields(raw []byte, collection string, restore bool) ([]byte, error) {
+	first := bytes.IndexByte(raw, '\n') + 1
+	end := frontmatterEnd.FindIndex(raw[first:])
+	if first == 0 || end == nil {
+		return nil, ErrMoveConflict
+	}
+	endOffset := first + end[0]
+	header := raw[first:endOffset]
+	if restore {
+		if !trashFields.Match(header) {
+			return nil, ErrMoveConflict
+		}
+		header = trashFields.ReplaceAll(header, nil)
+	} else {
+		if trashFields.Match(header) {
+			return nil, ErrMoveConflict
+		}
+		eol := "\n"
+		if raw[first-2] == '\r' {
+			eol = "\r\n"
+		}
+		fields := "trashed_from: " + strconv.Quote(collection) + eol + "trashed_at: " + time.Now().Format(time.RFC3339) + eol
+		header = append(bytes.Clone(header), fields...)
+	}
+	return bytes.Join([][]byte{raw[:first], header, raw[endOffset:]}, nil), nil
+}

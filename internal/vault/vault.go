@@ -1,4 +1,4 @@
-// Package vault reads Whiskers Markdown vaults.
+// Package vault reads and writes Whiskers Markdown vaults.
 package vault
 
 import (
