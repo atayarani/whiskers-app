@@ -73,6 +73,16 @@
           <tbody id="raindrop-rows"></tbody>
         </table>
       </div>
+      <fieldset id="raindrop-mapping" hidden>
+        <legend>Map tags and folders</legend>
+        <p>Approval does not create tags or collections. New collections need a one-line filing boundary.</p>
+        <div id="raindrop-decisions" role="region" aria-label="Imported tags and folders" tabindex="0"></div>
+        <datalist id="raindrop-tags"></datalist>
+        <datalist id="raindrop-collections"></datalist>
+        <button id="approve-raindrop" type="button">Approve mapping plan</button>
+        <p id="raindrop-approval" role="status"></p>
+        <ul id="raindrop-additions" hidden></ul>
+      </fieldset>
       <div class="dialog-actions"><button type="submit">Close</button></div>
     </form>
   </dialog>

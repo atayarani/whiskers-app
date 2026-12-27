@@ -198,9 +198,16 @@ dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; 
 :is(#merge-results, #tag-results) h3 + h3 { margin-top: 8px; }
 #raindrop-dialog { width: min(46rem, 90vw); }
 #raindrop-results { max-height: 45vh; overflow: auto; }
+#raindrop-dialog:has(#raindrop-mapping:not([hidden])) #raindrop-results { max-height: 24vh; }
 #raindrop-results table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 #raindrop-results :is(td, th) { padding: 5px; vertical-align: top; text-align: left; border-bottom: 1px solid var(--border); }
 #raindrop-results td { white-space: pre-line; overflow-wrap: anywhere; }
+#raindrop-mapping[hidden], .raindrop-decision label[hidden] { display: none; }
+#raindrop-mapping { border-top: 1px solid var(--border); padding-top: 6px; }
+#raindrop-decisions, #raindrop-additions { max-height: 28vh; overflow: auto; overflow-wrap: anywhere; }
+.raindrop-decision { padding: 6px; border-bottom: 1px solid var(--border); }
+.raindrop-decision label { display: grid; gap: 3px; }
+.raindrop-decision :is(input, select) { min-width: 0; width: 100%; box-sizing: border-box; }
 #edit-comparison { border: 1px solid var(--border); padding: 8px; }
 #edit-comparison h3 { margin: 0 0 6px; }
 #edit-current > div + div { margin-top: 8px; }

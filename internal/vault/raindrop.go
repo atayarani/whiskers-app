@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,12 +16,14 @@ import (
 const (
 	MaxRaindropBytes = 8 << 20
 	maxRaindropRows  = 10_000
+	maxRaindropDepth = 64
 )
 
 type RaindropRow struct {
 	URL        string   `json:"url"`
 	Title      string   `json:"title"`
 	Collection string   `json:"collection"`
+	Folders    []string `json:"folders,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
 	Captured   string   `json:"captured,omitempty"`
 	Status     string   `json:"status"`
@@ -41,6 +44,8 @@ func PreviewRaindrop(source string, existing []Bookmark) ([]RaindropRow, error) 
 	}
 	rows := []RaindropRow{}
 	var folders []string
+	var named []string
+	var folderBytes int
 	var heading, title strings.Builder
 	var row *RaindropRow
 	var pending string
@@ -52,7 +57,7 @@ func PreviewRaindrop(source string, existing []Bookmark) ([]RaindropRow, error) 
 			title.Reset()
 		}
 		if inHeading {
-			pending = strings.Join(strings.Fields(heading.String()), " ")
+			pending = strings.Join(strings.Fields(strings.ReplaceAll(heading.String(), "\x00", "\uFFFD")), " ")
 			inHeading = false
 			heading.Reset()
 		}
@@ -84,11 +89,17 @@ func PreviewRaindrop(source string, existing []Bookmark) ([]RaindropRow, error) 
 			case "dl":
 				finish()
 				list = true
-				name := pending
-				if name == "" && len(folders) > 0 {
-					name = folders[len(folders)-1]
+				if len(folders) == maxRaindropDepth {
+					return nil, errors.New("the export exceeds 64 nested lists")
 				}
-				folders = append(folders, name)
+				folders = append(folders, pending)
+				if pending != "" {
+					folderBytes += len(pending) + 1
+					if folderBytes > 1024 {
+						return nil, errors.New("an export folder path exceeds 1,024 bytes")
+					}
+					named = append(named, pending)
+				}
 				pending = ""
 			case "dt", "dd":
 				finish()
@@ -105,7 +116,11 @@ func PreviewRaindrop(source string, existing []Bookmark) ([]RaindropRow, error) 
 				if len(rows) == maxRaindropRows {
 					return nil, errors.New("the export exceeds 10,000 entries")
 				}
-				next := RaindropRow{Collection: folders[len(folders)-1]}
+				var next RaindropRow
+				if len(named) != 0 {
+					next.Folders = slices.Clone(named)
+					next.Collection = named[len(named)-1]
+				}
 				for key, value, more := tokens.TagAttr(); len(key) != 0; key, value, more = tokens.TagAttr() {
 					switch string(key) {
 					case "href":
@@ -141,6 +156,10 @@ func PreviewRaindrop(source string, existing []Bookmark) ([]RaindropRow, error) 
 				finish()
 				pending = ""
 				if len(folders) > 0 {
+					if folders[len(folders)-1] != "" {
+						folderBytes -= len(named[len(named)-1]) + 1
+						named = named[:len(named)-1]
+					}
 					folders = folders[:len(folders)-1]
 				}
 			}

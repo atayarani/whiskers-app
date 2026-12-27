@@ -171,6 +171,10 @@ Push only the tag for the component you want to release. The Chrome manifest ver
 
 The preview shows new, duplicate, invalid, and skipped entries. It compares exact URLs with the current vault snapshot and with earlier entries in the export. It skips entries without a URL and links that do not use HTTP or HTTPS. It shows the exported folder, tags, and date without mapping them to the vault. It displays valid dates in UTC. The preview accepts UTF-8 exports up to 8 MiB and 10,000 entries. It never opens the links or writes to the vault.
 
+In a [managed test vault](docs/capture.md#add-and-file-bookmarks-in-the-desktop-demo), the preview also lets you map tags and folders for new bookmarks. It suggests existing tag names, unambiguous tag aliases, and matching full collection paths. Choose an existing target, skip the hint, or propose a new target. For a new tag, enter its canonical name and a description. For a new collection, enter a new path and a one-line filing boundary that says what belongs there. Use a top-level path or a path under an existing collection.
+
+Select **Approve mapping plan** to review the resolved bookmark hints and the additions you approved. Approval and closing the preview do not write to the vault. Loading another export or editing a mapping clears the approval.
+
 ## Import a Ghostty theme
 
 Open **Appearance** in the desktop sidebar or the Chrome extension popup. Select **Import Ghostty theme** and choose a Ghostty theme file, including one without an extension.
