@@ -181,8 +181,9 @@ import { bookmarkChanges } from "./edit-draft.mjs";
     const colls = state.data.collections;
     const userColls = colls.filter((c) => c.kind === "user");
     els.collectionControls.hidden = !state.canFileCapture;
+    const userSelected = userColls.some(c => c.name === state.selectedCollection);
     for (const button of els.collectionControls.querySelectorAll('button:not([data-collection-action="create"])')) {
-      button.hidden = !userColls.some(c => c.name === state.selectedCollection);
+      button.hidden = !userSelected || (button.dataset.collectionAction === "merge" && userColls.length < 2);
     }
     const sysColls = colls.filter((c) => c.kind === "system");
     const total = state.data.totals.bookmarks;   // already excludes trash
@@ -731,6 +732,77 @@ import { bookmarkChanges } from "./edit-draft.mjs";
     return `Filed ${result.path}.`;
   });
 
+  const mergeDialog = $("merge-dialog");
+  const mergeForm = $("merge-form");
+  const mergeDestination = $("merge-destination");
+  const mergePreview = $("merge-preview");
+  const mergeResults = $("merge-results");
+  const mergeStatus = $("merge-status");
+  let mergeDraft;
+
+  function resetMergeResults() {
+    mergeResults.replaceChildren();
+    mergeResults.hidden = true;
+    mergeStatus.textContent = "";
+  }
+
+  function showMergePreview(from, paths) {
+    mergeDraft = {from};
+    $("merge-source").textContent = `Source: ${from}`;
+    const placeholder = new Option("Choose a collection", "");
+    placeholder.disabled = true;
+    mergeDestination.replaceChildren(placeholder, ...paths.filter(path => path !== from).map(path => new Option(path, path)));
+    mergeDestination.value = "";
+    mergeDestination.disabled = false;
+    mergePreview.disabled = false;
+    resetMergeResults();
+    mergeDialog.showModal();
+  }
+
+  function mergeSection(label, entries) {
+    const heading = document.createElement("h3");
+    heading.textContent = `${label} (${entries.length})`;
+    mergeResults.append(heading);
+    if (!entries.length) return;
+    const list = document.createElement("ul");
+    for (const entry of entries) {
+      const item = document.createElement("li");
+      item.textContent = entry;
+      list.append(item);
+    }
+    mergeResults.append(list);
+  }
+
+  mergeDestination.addEventListener("change", resetMergeResults);
+  mergeForm.addEventListener("submit", async event => {
+    if (event.submitter?.formMethod === "dialog") return;
+    event.preventDefault();
+    if (mergePreview.disabled || !mergeDestination.value) return;
+    const draft = mergeDraft;
+    const to = mergeDestination.value;
+    resetMergeResults();
+    mergeStatus.textContent = "Reading collections…";
+    mergePreview.disabled = mergeDestination.disabled = true;
+    try {
+      const preview = await Call.ByName("main.BookmarkView.PreviewCollectionMerge", draft.from, to);
+      if (mergeDraft !== draft || !mergeDialog.open) return;
+      const move = item => `${item.from} → ${item.to}`;
+      const reference = item => `${item.path}: ${item.value} → ${to}`;
+      const collisions = preview.moves.filter(item => item.collision);
+      mergeSection("Bookmark moves", preview.moves.filter(item => !item.collision).map(move));
+      mergeSection("Filename collisions", collisions.map(move));
+      mergeSection("Inbox hints", preview.inboxHints.map(reference));
+      mergeSection("Pending proposals", preview.proposals.map(reference));
+      mergeSection("Not included in the move", preview.excluded);
+      mergeResults.hidden = false;
+      mergeStatus.textContent = collisions.length ? "Conflicting moves would need new filenames." : "Preview ready.";
+    } catch (error) {
+      if (mergeDraft === draft && mergeDialog.open) mergeStatus.textContent = error.message;
+    } finally {
+      if (mergeDraft === draft) mergePreview.disabled = mergeDestination.disabled = false;
+    }
+  });
+
   const collectionDialog = $("collection-dialog");
   const collectionParent = $("collection-parent");
   const collectionName = $("collection-name");
@@ -747,6 +819,10 @@ import { bookmarkChanges } from "./edit-draft.mjs";
     const creating = action === "create";
     const renaming = action === "rename";
     if (!creating && current === ".") return;
+    if (action === "merge") {
+      showMergePreview(current, paths);
+      return;
+    }
     state.moving = true;
     try {
       const preview = creating ? null : await Call.ByName("main.BookmarkView.PreviewCollection", current);

@@ -156,6 +156,14 @@ Select a collection to show **Rename…** and **Edit boundary…**. The rename d
 
 The filing boundary is the first nonblank line in `README.md` that does not start with `#`. **Edit boundary…** changes that line only. If the collection changes while the dialog is open, close the dialog and review the latest version before trying again.
 
+## Preview a collection merge
+
+In a managed test vault, select the source collection. Select **Preview merge…**. Choose a destination collection. Select **Preview**.
+
+The preview separates bookmark moves from filename collisions. It shows the current and proposed value for each affected inbox hint and pending proposal. Only bookmarks directly in the source collection are candidates for a move. Child collections and other source entries are not moved. A proposal inside a child collection can still reference the source.
+
+This preview cannot apply a merge. No files change when you open or close it.
+
 ## Desktop write contract
 
 The portable Finder app can browse with its one-shot snapshot helper. The helper does not need a network listener or a token. Keep that read path independent of the companion service.

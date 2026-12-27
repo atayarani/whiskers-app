@@ -39,6 +39,11 @@ func (v *BookmarkView) MoveToCollection(ctx context.Context, path, revision, col
 	return err
 }
 
+func (v *BookmarkView) PreviewCollectionMerge(ctx context.Context, from, to string) (json.RawMessage, error) {
+	query := url.Values{"vault": {v.vault}, "from": {from}, "to": {to}}
+	return v.desktopRequest(ctx, http.MethodGet, "collection-merge?"+query.Encode(), nil)
+}
+
 func (v *BookmarkView) PreviewCollection(ctx context.Context, path string) (json.RawMessage, error) {
 	query := url.Values{"vault": {v.vault}, "path": {path}}
 	return v.desktopRequest(ctx, http.MethodGet, "collection?"+query.Encode(), nil)

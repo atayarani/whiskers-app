@@ -108,6 +108,7 @@ type Bookmark struct {
 	Revision           string       `json:"revision" yaml:"-"`
 	TrashedFrom        string       `json:"trashed_from,omitempty" yaml:"trashed_from"`
 	TrashedAt          string       `json:"-" yaml:"trashed_at"`
+	proposedCollection string
 }
 
 type Collection struct {
@@ -267,15 +268,26 @@ func readBookmark(tree fs.FS, name, dir, kind string) (Bookmark, error) {
 	if !ok {
 		return Bookmark{}, errMalformedBookmark
 	}
-	var b Bookmark
-	if err := yaml.Unmarshal([]byte(header), &b); err == nil {
-		b.Revision = Revision(raw)
+	type bookmarkHeader struct {
+		Bookmark           `yaml:",inline"`
+		ProposedCollection yaml.Node `yaml:"proposed_collection"`
+	}
+	var fields bookmarkHeader
+	if err := yaml.Unmarshal([]byte(header), &fields); err == nil {
+		fields.Revision = Revision(raw)
 	} else {
-		b = Bookmark{}
+		fields = bookmarkHeader{}
 		header, ok = quoteLegacyTitle(header)
-		if !ok || yaml.Unmarshal([]byte(header), &b) != nil {
+		if !ok || yaml.Unmarshal([]byte(header), &fields) != nil {
 			return Bookmark{}, errMalformedBookmark
 		}
+	}
+	b := fields.Bookmark
+	var proposal struct {
+		Name string `yaml:"name"`
+	}
+	if kind == "filed" && fields.ProposedCollection.Kind != 0 && fields.ProposedCollection.Decode(&proposal) == nil {
+		b.proposedCollection = proposal.Name
 	}
 	b.Kind, b.Collection, b.Path = kind, dir, name
 	if b.URL == "" {

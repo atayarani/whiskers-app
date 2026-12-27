@@ -9,6 +9,31 @@ import (
 	"strings"
 )
 
+func (v *companionVault) handleCollectionMerge(w http.ResponseWriter, r *http.Request, token string) {
+	if !requireBearer(w, r, token) {
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "read only", http.StatusMethodNotAllowed)
+		return
+	}
+	query := r.URL.Query()
+	if query.Get("vault") != v.Name() {
+		http.Error(w, "wrong vault", http.StatusConflict)
+		return
+	}
+	from, to := query.Get("from"), query.Get("to")
+	if !fs.ValidPath(from) || !fs.ValidPath(to) || from == "." || to == "." || from == to {
+		http.Error(w, "expected two different collection paths", http.StatusBadRequest)
+		return
+	}
+	v.mu.Lock()
+	preview, err := v.PreviewCollectionMerge(from, to)
+	v.mu.Unlock()
+	writeDesktopResult(w, preview, err, http.StatusOK)
+}
+
 func (v *companionVault) handleCollection(w http.ResponseWriter, r *http.Request, token string) {
 	if !requireBearer(w, r, token) {
 		return
