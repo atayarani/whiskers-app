@@ -80,31 +80,43 @@ func (v *Vault) Capture(input CaptureInput, source string) (CaptureResult, error
 	if match := captureMatch(data, rawURL); match != "" {
 		return CaptureResult{Status: "duplicate", Path: match}, nil
 	}
-	var tags []string
 	if input.Collection != "" || len(input.Tags) > 0 {
 		options, err := v.filingOptions(data.Collections)
 		if err != nil {
 			return CaptureResult{}, err
 		}
-		if input.Collection != "" && !slices.Contains(options.Collections, input.Collection) {
-			return CaptureResult{}, ErrFilingOptions
-		}
-		for _, tag := range input.Tags {
-			if _, ok := slices.BinarySearch(options.Tags, tag); !ok {
-				return CaptureResult{}, ErrFilingOptions
-			}
-			if !slices.Contains(tags, tag) {
-				tags = append(tags, tag)
-			}
+		input.Tags, err = captureTags(input.Collection, input.Tags, options)
+		if err != nil {
+			return CaptureResult{}, err
 		}
 	}
+	input.URL, input.Title = rawURL, title
+	return v.writeCapture(input, source, time.Now())
+}
+
+func captureTags(collection string, tags []string, options FilingOptions) ([]string, error) {
+	if collection != "" && !slices.Contains(options.Collections, collection) {
+		return nil, ErrFilingOptions
+	}
+	var selected []string
+	for _, tag := range tags {
+		if _, ok := slices.BinarySearch(options.Tags, tag); !ok {
+			return nil, ErrFilingOptions
+		}
+		if !slices.Contains(selected, tag) {
+			selected = append(selected, tag)
+		}
+	}
+	return selected, nil
+}
+
+func (v *Vault) writeCapture(input CaptureInput, source string, captured time.Time) (CaptureResult, error) {
 	inbox, err := v.OpenRoot("_inbox")
 	if err != nil {
 		return CaptureResult{}, err
 	}
 	defer inbox.Close()
 
-	now := time.Now()
 	header, err := yaml.Marshal(struct {
 		URL        string   `yaml:"url"`
 		Title      string   `yaml:"title,omitempty"`
@@ -112,7 +124,7 @@ func (v *Vault) Capture(input CaptureInput, source string) (CaptureResult, error
 		Source     string   `yaml:"source"`
 		Collection string   `yaml:"imported_collection,omitempty"`
 		Tags       []string `yaml:"imported_tags,omitempty,flow"`
-	}{rawURL, title, now.Format(time.RFC3339), source, input.Collection, tags})
+	}{input.URL, input.Title, captured.Format(time.RFC3339), source, input.Collection, input.Tags})
 	if err != nil {
 		return CaptureResult{}, err
 	}
@@ -134,9 +146,9 @@ func (v *Vault) Capture(input CaptureInput, source string) (CaptureResult, error
 	}
 
 	// The first six SHA-1 hex digits match the existing inbox filename convention.
-	digest := sha1.Sum([]byte(rawURL))
+	digest := sha1.Sum([]byte(input.URL))
 	for i := 0; i < 4; i++ {
-		name := fmt.Sprintf("%s-%x.md", now.Format("20060102-150405"), digest[i*3:i*3+3])
+		name := fmt.Sprintf("%s-%x.md", captured.Format("20060102-150405"), digest[i*3:i*3+3])
 		if err := inbox.Link(temp, name); errors.Is(err, fs.ErrExist) {
 			continue
 		} else if err != nil {

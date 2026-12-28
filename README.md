@@ -175,6 +175,8 @@ In a [managed test vault](docs/capture.md#add-and-file-bookmarks-in-the-desktop-
 
 Select **Approve mapping plan** to review the resolved bookmark hints and the additions you approved. Approval and closing the preview do not write to the vault. Loading another export or editing a mapping clears the approval.
 
+Select **Queue approved bookmarks** to create the approved vocabulary and save the new bookmarks in `_inbox/` with their mapped hints. Whiskers shows progress and failures, and it does not start enrichment. If an import stops or some bookmarks fail, correct the cause and select **Retry approved import**. The companion checks the current vault before each batch and does not duplicate bookmarks it already saved. Closing the preview before you select Queue writes nothing.
+
 ## Import a Ghostty theme
 
 Open **Appearance** in the desktop sidebar or the Chrome extension popup. Select **Import Ghostty theme** and choose a Ghostty theme file, including one without an extension.

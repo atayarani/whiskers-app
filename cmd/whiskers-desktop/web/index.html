@@ -63,7 +63,7 @@
   <dialog id="raindrop-dialog" class="write-dialog" aria-labelledby="raindrop-heading">
     <form method="dialog">
       <h2 id="raindrop-heading">Preview Raindrop import</h2>
-      <p>This preview does not change the vault.</p>
+      <p>The preview does not change the vault. Queue only after you review the plan.</p>
       <label for="raindrop-file">Raindrop HTML export</label>
       <input id="raindrop-file" type="file" accept=".html,.htm,text/html" autofocus>
       <p id="raindrop-status" role="status"></p>
@@ -82,8 +82,11 @@
         <button id="approve-raindrop" type="button">Approve mapping plan</button>
         <p id="raindrop-approval" role="status"></p>
         <ul id="raindrop-additions" hidden></ul>
+        <button id="queue-raindrop" type="button" hidden>Queue approved bookmarks</button>
+        <p id="raindrop-progress" role="status"></p>
+        <ul id="raindrop-failures" aria-label="Import failures" hidden></ul>
       </fieldset>
-      <div class="dialog-actions"><button type="submit">Close</button></div>
+      <div class="dialog-actions"><button id="close-raindrop" type="submit">Close</button></div>
     </form>
   </dialog>
   <dialog id="capture-dialog" aria-labelledby="capture-heading">

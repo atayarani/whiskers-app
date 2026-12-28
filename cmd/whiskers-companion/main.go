@@ -179,6 +179,9 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 			case "/v1/desktop/collection":
 				vault.handleCollection(w, r, desktopToken)
 				return
+			case "/v1/desktop/raindrop":
+				vault.handleRaindrop(w, r, desktopToken)
+				return
 			case "/v1/desktop/edit":
 				vault.handleDesktopEdit(w, r, desktopToken)
 				return

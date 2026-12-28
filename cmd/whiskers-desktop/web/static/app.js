@@ -555,7 +555,7 @@ import { initRaindropPreview } from "./raindrop.mjs";
 
   els.refresh.addEventListener("click", loadData);
 
-  initRaindropPreview(() => state.canFileCapture);
+  initRaindropPreview(() => state.canFileCapture, loadData);
 
   els.sortToggle.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-sort]");

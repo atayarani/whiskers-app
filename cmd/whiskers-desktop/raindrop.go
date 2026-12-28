@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 
 	"github.com/atayarani/whiskers/internal/vault"
 )
@@ -84,4 +85,11 @@ func (v *BookmarkView) ApproveRaindropMapping(ctx context.Context, source string
 		return vault.RaindropPlan{}, errors.New(preview.MappingError)
 	}
 	return vault.ApproveRaindropPlan(preview.Rows, preview.Vocabulary, preview.Mappings, decisions)
+}
+
+func (v *BookmarkView) QueueRaindropBatch(ctx context.Context, batch vault.RaindropPlan) (json.RawMessage, error) {
+	return v.desktopRequest(ctx, http.MethodPost, "raindrop", struct {
+		Vault string `json:"vault"`
+		vault.RaindropPlan
+	}{v.vault, batch})
 }

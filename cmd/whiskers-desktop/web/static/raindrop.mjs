@@ -1,6 +1,6 @@
 import { Call } from "/wails/runtime.js";
 
-export function initRaindropPreview(canMap) {
+export function initRaindropPreview(canMap, reloadBookmarks) {
   const $ = id => document.getElementById(id);
   const dialog = $("raindrop-dialog");
   const fileInput = $("raindrop-file");
@@ -11,8 +11,13 @@ export function initRaindropPreview(canMap) {
   const decisions = $("raindrop-decisions");
   const approval = $("raindrop-approval");
   const additions = $("raindrop-additions");
+  const queue = $("queue-raindrop");
+  const close = $("close-raindrop");
+  const progress = $("raindrop-progress");
+  const failures = $("raindrop-failures");
   const call = (method, ...args) => Call.ByName(`main.BookmarkView.${method}`, ...args);
   let draft;
+  let queueing = false;
 
   function renderRows(rows, plan) {
     const mapped = new Map(plan?.rows.map(row => [row.url, row]));
@@ -40,6 +45,10 @@ export function initRaindropPreview(canMap) {
     approval.textContent = "";
     additions.hidden = true;
     additions.replaceChildren();
+    queue.hidden = true;
+    progress.textContent = "";
+    failures.replaceChildren();
+    failures.hidden = true;
     if (draft?.plan) {
       draft.plan = null;
       renderRows(draft.rows);
@@ -94,6 +103,12 @@ export function initRaindropPreview(canMap) {
     status.textContent = "";
     reset();
     dialog.showModal();
+  });
+  dialog.addEventListener("cancel", event => {
+    if (queueing) event.preventDefault();
+  });
+  dialog.querySelector("form").addEventListener("submit", event => {
+    if (queueing) event.preventDefault();
   });
   dialog.addEventListener("close", () => {
     reset();
@@ -155,11 +170,69 @@ export function initRaindropPreview(canMap) {
         additions.append(li);
       }
       additions.hidden = !plan.additions.length;
+      queue.hidden = false;
+      queue.disabled = false;
+      queue.textContent = "Queue approved bookmarks";
       approval.textContent = `Approved ${plan.rows.length} bookmarks and ${plan.additions.length} vocabulary additions for this preview. No files changed.`;
     } catch (error) {
       if (dialog.open && draft === request) approval.textContent = error.message;
     } finally {
       if (draft === request) mapping.disabled = false;
+    }
+  });
+
+  queue.addEventListener("click", async () => {
+    const plan = draft?.plan;
+    if (!plan || queueing) return;
+    queueing = mapping.disabled = fileInput.disabled = close.disabled = true;
+    approval.textContent = "Approved mapping plan.";
+    failures.replaceChildren();
+    failures.hidden = true;
+    let complete = false;
+    const showFailure = message => {
+      const li = document.createElement("li");
+      li.textContent = message;
+      failures.append(li);
+      failures.hidden = false;
+    };
+    async function batches(kind, items) {
+      const counts = { saved: 0, duplicate: 0, failed: 0 };
+      const showProgress = done => {
+        const action = kind === "rows" ? "Bookmarks" : "Vocabulary";
+        progress.textContent = `${action}: ${done} of ${items.length} checked. ${counts.saved} saved, ${counts.duplicate} already present, ${counts.failed} failed.`;
+      };
+      showProgress(0);
+      for (let start = 0; start < items.length; start += 32) {
+        const batch = items.slice(start, start + 32);
+        const result = await call("QueueRaindropBatch", { [kind]: batch });
+        if (!Array.isArray(result) || result.length !== batch.length || result.some(item => !Object.hasOwn(counts, item.status))) {
+          throw new Error("The companion did not confirm the batch.");
+        }
+        result.forEach((item, index) => {
+          counts[item.status]++;
+          if (item.status === "failed") showFailure(`${batch[index].url || batch[index].target}: ${item.error}`);
+        });
+        showProgress(start + batch.length);
+      }
+      return counts.failed === 0;
+    }
+    try {
+      const vocabulary = plan.additions.map(({ kind, action, target, detail }) => ({ kind, action, target, detail }));
+      if (vocabulary.length && !await batches("additions", vocabulary)) {
+        progress.textContent += " No bookmarks were queued in this attempt.";
+        return;
+      }
+      const rows = plan.rows.map(({ url, title, collection, tags, captured, status }) => ({ url, title, collection, tags, captured, status }));
+      complete = await batches("rows", rows);
+      if (complete) progress.textContent += " Enrichment did not start.";
+    } catch (error) {
+      showFailure(error.message);
+      progress.textContent += " Import stopped before all results arrived. Retry to check the remaining bookmarks.";
+    } finally {
+      queueing = mapping.disabled = fileInput.disabled = close.disabled = false;
+      queue.disabled = complete;
+      queue.textContent = complete ? "Import complete" : "Retry approved import";
+      void reloadBookmarks();
     }
   });
 }

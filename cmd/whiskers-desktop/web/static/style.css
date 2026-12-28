@@ -204,7 +204,7 @@ dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; 
 #raindrop-results td { white-space: pre-line; overflow-wrap: anywhere; }
 #raindrop-mapping[hidden], .raindrop-decision label[hidden] { display: none; }
 #raindrop-mapping { border-top: 1px solid var(--border); padding-top: 6px; }
-#raindrop-decisions, #raindrop-additions { max-height: 28vh; overflow: auto; overflow-wrap: anywhere; }
+#raindrop-decisions, #raindrop-additions, #raindrop-failures { max-height: 28vh; overflow: auto; overflow-wrap: anywhere; }
 .raindrop-decision { padding: 6px; border-bottom: 1px solid var(--border); }
 .raindrop-decision label { display: grid; gap: 3px; }
 .raindrop-decision :is(input, select) { min-width: 0; width: 100%; box-sizing: border-box; }

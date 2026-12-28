@@ -14,7 +14,7 @@ The portable Finder app reads the selected vault through a bundled helper that r
 ## Write capabilities and tokens
 
 - **Read-only by default.** Write endpoints stay disabled until their tokens are explicitly configured.
-- **Separate 256-bit tokens.** Capture (`-capture-token-file` or `WHISKERS_CAPTURE_TOKEN`) and desktop management (`WHISKERS_DESKTOP_TOKEN`) each require 64 hexadecimal characters and must use different values. A browser capture token cannot authorize desktop management. Desktop capture, filing, editing, and collection moves require a managed test vault.
+- **Separate 256-bit tokens.** Capture (`-capture-token-file` or `WHISKERS_CAPTURE_TOKEN`) and desktop management (`WHISKERS_DESKTOP_TOKEN`) each require 64 hexadecimal characters and must use different values. A browser capture token cannot authorize desktop management. Desktop capture, filing, editing, collection moves, and Raindrop queueing require a managed test vault.
 - **Private token files.** `-capture-token-file` requires an absolute path to a non-symlink regular file with no group or other permissions (`mode & 0077 == 0`). Prefer `-capture-token-file` over environment variables for long-running services so tokens stay out of plists and process environments.
 - **Read-only Finder bundles.** Both the portable DMG app and the local vault-bound app ignore `WHISKERS_DESKTOP_TOKEN`. Neither contains a pairing token.
 - **Desktop bookmark links.** The launch URL contains a SHA-256 digest of the exact page URL, not the URL itself or either token. A digest is not a secret and does not grant access. The desktop can only select a matching bookmark in its current vault. It does not follow the page URL or write files.
