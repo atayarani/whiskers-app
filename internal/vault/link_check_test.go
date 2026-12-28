@@ -118,6 +118,13 @@ func TestLinkCheck(t *testing.T) {
 	for _, finding := range report.Findings {
 		name := ""
 		for _, bookmark := range finding.Bookmarks {
+			if finding.Category == "confirmed" && strings.HasPrefix(bookmark.Path, "pages/") {
+				if bookmark.Revision != Revision([]byte(files[bookmark.Path])) {
+					t.Errorf("incorrect correction revision for %s", bookmark.Path)
+				}
+			} else if bookmark.Revision != "" {
+				t.Errorf("offered a correction for %s (%s)", bookmark.Path, finding.Category)
+			}
 			if strings.HasPrefix(bookmark.Path, "pages/") {
 				name = strings.TrimSuffix(filepath.Base(bookmark.Path), ".md")
 			}

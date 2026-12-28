@@ -10,8 +10,9 @@ import (
 const sparseCollectionThreshold = 3
 
 type HealthBookmark struct {
-	Path  string `json:"path"`
-	Title string `json:"title"`
+	Path     string `json:"path"`
+	Title    string `json:"title"`
+	Revision string `json:"revision,omitempty"`
 }
 
 type HealthReport struct {

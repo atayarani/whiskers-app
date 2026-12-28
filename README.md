@@ -188,6 +188,8 @@ Open **Vault health…** from the sidebar. Select **Refresh report** to read the
 
 Select **Check links** to check saved public HTTP and HTTPS URLs outside Trash. The check sends GET requests without browser credentials and does not change files. It lists HTTP `404`, `410`, and `451` separately from access restrictions, rate limits, and transient failures. A site can respond differently in your browser. The check skips private addresses, URLs with credentials, and nonstandard ports. Select **Cancel link check** or close the report to stop the check.
 
+In a managed test vault, select **Preview move…** next to an active filed bookmark with a confirmed HTTP `404`, `410`, or `451`. The preview shows the source, the destination in `_broken/`, and changes to `status` and `broken_at`. Select **Confirm move** to apply the correction. The move preserves the bookmark body and rejects stale previews and filename collisions. Other health findings do not propose automatic edits.
+
 ## Import a Ghostty theme
 
 Open **Appearance** in the desktop sidebar or the Chrome extension popup. Select **Import Ghostty theme** and choose a Ghostty theme file, including one without an extension.

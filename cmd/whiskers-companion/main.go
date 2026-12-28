@@ -21,7 +21,8 @@ type companionVault struct {
 	*vault.Vault
 	testMode bool
 	// Serialize requests inside the process that holds the writer lock.
-	mu sync.Mutex
+	mu            sync.Mutex
+	brokenPreview *brokenPreview
 }
 
 func openConfiguredVault(test, live string) (*companionVault, error) {
@@ -191,6 +192,9 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 				return
 			case "/v1/desktop/edit":
 				vault.handleDesktopEdit(w, r, desktopToken)
+				return
+			case "/v1/desktop/broken":
+				vault.handleBrokenMove(w, r, desktopToken)
 				return
 			}
 		}

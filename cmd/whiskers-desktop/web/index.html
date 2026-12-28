@@ -79,6 +79,22 @@
       </div>
     </form>
   </dialog>
+  <dialog id="broken-move-dialog" class="write-dialog" aria-labelledby="broken-move-heading">
+    <form method="dialog">
+      <h2 id="broken-move-heading">Preview broken bookmark move</h2>
+      <p id="broken-move-status" role="status"></p>
+      <dl id="broken-move-details" hidden>
+        <dt>Source</dt><dd id="broken-move-source"></dd>
+        <dt>Destination</dt><dd id="broken-move-destination"></dd>
+        <dt>Link check</dt><dd id="broken-move-http"></dd>
+        <dt>Metadata changes</dt><dd id="broken-move-metadata"></dd>
+      </dl>
+      <div class="dialog-actions">
+        <button id="confirm-broken-move" type="button" disabled>Confirm move</button>
+        <button id="cancel-broken-move" type="submit" autofocus>Cancel</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="raindrop-dialog" class="write-dialog" aria-labelledby="raindrop-heading">
     <form method="dialog">
       <h2 id="raindrop-heading">Preview Raindrop import</h2>

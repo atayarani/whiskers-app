@@ -165,7 +165,7 @@ func editRecord(raw []byte, fields map[string]any, description, notes *string) (
 		mapping := doc.Content[0]
 		changed := false
 		// Keep key order, comments, and unknown fields in the YAML document.
-		for _, key := range []string{"title", "url", "tags", "blurb"} {
+		for _, key := range []string{"title", "url", "tags", "blurb", "status", "broken_at"} {
 			value, present := fields[key]
 			if !present {
 				continue

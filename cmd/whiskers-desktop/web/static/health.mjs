@@ -9,6 +9,7 @@ const linkStatus = document.getElementById("link-check-status");
 const linkResults = document.getElementById("link-check-results");
 let generation = 0;
 let linkCheck;
+let renderLinkFinding = item => `${item.status ? `HTTP ${item.status} — ` : ""}${item.bookmarks.map(bookmark).join("\n")}`;
 
 function section(title, items, format, destination = results) {
   const block = document.createElement("section");
@@ -16,7 +17,7 @@ function section(title, items, format, destination = results) {
   heading.textContent = `${title} (${items.length})`;
   if (items.length) {
     const list = block.appendChild(document.createElement("ul"));
-    for (const item of items) list.appendChild(document.createElement("li")).textContent = format(item);
+    for (const item of items) list.appendChild(document.createElement("li")).append(format(item));
   }
   destination.append(block);
 }
@@ -89,10 +90,7 @@ linkButton.addEventListener("click", async () => {
     linkStatus.textContent = `Link check complete. ${report.ok} reachable, ${findings.length - skipped} with findings, ${skipped} skipped. ${report.total} unique links.${unreadable}`;
     for (const [category, label] of linkCategories) {
       const items = findings.filter(item => item.category === category);
-      if (items.length) section(label, items, item => {
-        const detail = item.status ? `HTTP ${item.status} — ` : "";
-        return detail + item.bookmarks.map(bookmark).join("\n");
-      }, linkResults);
+      if (items.length) section(label, items, renderLinkFinding, linkResults);
     }
     linkResults.hidden = findings.length === 0;
   } catch (error) {
@@ -101,6 +99,92 @@ linkButton.addEventListener("click", async () => {
     if (linkCheck === request) finishLinkCheck();
   }
 });
+
+export function initHealthCorrections(canCorrect, reloadBookmarks) {
+  const previewDialog = document.getElementById("broken-move-dialog");
+  const previewStatus = document.getElementById("broken-move-status");
+  const details = document.getElementById("broken-move-details");
+  const confirm = document.getElementById("confirm-broken-move");
+  const cancel = document.getElementById("cancel-broken-move");
+  let confirmation;
+  let request = 0;
+  let applying = false;
+
+  async function previewMove(item, httpStatus) {
+    const current = ++request;
+    confirmation = undefined;
+    confirm.disabled = true;
+    details.hidden = true;
+    previewStatus.textContent = "Reading the proposed correction…";
+    previewDialog.showModal();
+    try {
+      const plan = await Call.ByName("main.BookmarkView.PreviewBrokenMove", item.path, item.revision, httpStatus);
+      if (current !== request || !previewDialog.open) return;
+      document.getElementById("broken-move-source").textContent = plan.source;
+      document.getElementById("broken-move-destination").textContent = plan.destination;
+      document.getElementById("broken-move-http").textContent = `HTTP ${plan.httpStatus}`;
+      document.getElementById("broken-move-metadata").textContent = `status: broken, broken_at: ${plan.brokenAt}`;
+      details.hidden = false;
+      previewStatus.textContent = "The vault has not changed.";
+      confirmation = plan.confirmation;
+      confirm.disabled = false;
+    } catch (error) {
+      if (current === request && previewDialog.open) previewStatus.textContent = `Could not preview the move: ${error.message}`;
+    }
+  }
+
+  confirm.addEventListener("click", async () => {
+    if (!confirmation || applying) return;
+    applying = true;
+    confirm.disabled = cancel.disabled = true;
+    previewStatus.textContent = "Moving the bookmark…";
+    try {
+      const result = await Call.ByName("main.BookmarkView.ConfirmBrokenMove", confirmation);
+      previewDialog.close();
+      linkResults.hidden = true;
+      linkResults.replaceChildren();
+      linkStatus.textContent = `Moved the bookmark to ${result.path}. Select Check links to get current results.`;
+      void loadReport();
+      void reloadBookmarks();
+      linkButton.focus();
+    } catch (error) {
+      previewStatus.textContent = `Could not move the bookmark: ${error.message}`;
+    } finally {
+      confirmation = undefined;
+      applying = false;
+      cancel.disabled = false;
+      if (previewDialog.open) cancel.focus();
+    }
+  });
+  previewDialog.addEventListener("cancel", event => {
+    if (applying) event.preventDefault();
+  });
+  previewDialog.addEventListener("close", () => {
+    if (previewDialog.open) return;
+    request++;
+    confirmation = undefined;
+  });
+
+  const renderText = renderLinkFinding;
+  renderLinkFinding = finding => {
+    if (finding.category !== "confirmed" || !canCorrect()) return renderText(finding);
+    const content = document.createDocumentFragment();
+    for (const item of finding.bookmarks) {
+      const row = document.createElement("div");
+      row.textContent = `HTTP ${finding.status} — ${bookmark(item)}`;
+      if (item.revision) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "Preview move…";
+        button.setAttribute("aria-label", `Preview move: ${bookmark(item)}`);
+        button.addEventListener("click", () => void previewMove(item, finding.status));
+        row.append(button);
+      }
+      content.append(row);
+    }
+    return content;
+  };
+}
 
 document.getElementById("open-health").addEventListener("click", () => {
   dialog.showModal();

@@ -22,6 +22,8 @@ The portable Finder app reads the selected vault through a bundled helper that r
 - **Browser token storage.** The Chrome extension saves its capture token in `chrome.storage.local` (not `chrome.storage.sync`), scoped to that local browser profile. Avoid pasting tokens through synced or shared clipboards.
 - **Unpacked extension public key.** The PEM block in `scripts/build-live-extension.cjs` is an RSA public key, not a secret. It fixes the unpacked extension ID (`gbojakjodplhoeahhcjmgiedebppfegn`). Capture authorization relies on the per-user capture token, not the extension ID alone.
 
+- **Broken bookmark corrections.** Only a managed test vault accepts requests to preview and confirm moves to `_broken/`. The companion requires a desktop token and a matching vault. A confirmation uses the latest preview once and checks the source revision and destination again.
+
 ## Vault boundaries and privacy
 
 - **Explicit vault guard.** Opening a vault requires an absolute path, an existing `_inbox/` directory, and the exact first-line marker in `AGENTS.md` (`# Bookmarks Vault — Test Fixture` for `-test-vault` or `# Bookmarks Vault — Agent Contract` for `-live-vault`).

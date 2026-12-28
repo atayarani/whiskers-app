@@ -200,6 +200,9 @@ dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; 
 #health-results { max-height: 57vh; overflow: auto; overflow-wrap: anywhere; }
 #health-results h3, #health-results ul { margin: 4px 0; }
 #health-results li { white-space: pre-line; }
+#link-check-results li button { margin-left: 0.5rem; }
+#broken-move-details { overflow-wrap: anywhere; }
+#broken-move-details dd { margin: 0 0 0.5rem; }
 #health-results section + section, #link-check-results:not([hidden]) { margin-bottom: 12px; }
 #raindrop-results { max-height: 45vh; overflow: auto; }
 #raindrop-dialog:has(#raindrop-mapping:not([hidden])) #raindrop-results { max-height: 24vh; }

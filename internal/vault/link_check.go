@@ -54,7 +54,11 @@ func checkLinks(ctx context.Context, data Snapshot, client *http.Client) (LinkRe
 			index[key] = i
 			targets = append(targets, target{url: link})
 		}
-		targets[i].finding.Bookmarks = append(targets[i].finding.Bookmarks, HealthBookmark{Path: b.Path, Title: b.Title})
+		item := HealthBookmark{Path: b.Path, Title: b.Title}
+		if b.Kind == "filed" && b.Status == "active" && b.TrashedFrom == "" {
+			item.Revision = b.Revision
+		}
+		targets[i].finding.Bookmarks = append(targets[i].finding.Bookmarks, item)
 	}
 
 	const workers = 4
@@ -76,6 +80,11 @@ func checkLinks(ctx context.Context, data Snapshot, client *http.Client) (LinkRe
 		if t.finding.Category == "" {
 			report.OK++
 		} else {
+			if t.finding.Category != "confirmed" {
+				for i := range t.finding.Bookmarks {
+					t.finding.Bookmarks[i].Revision = ""
+				}
+			}
 			report.Findings = append(report.Findings, t.finding)
 		}
 	}
@@ -102,7 +111,7 @@ func probeLink(ctx context.Context, client *http.Client, link *url.URL) (string,
 	switch {
 	case code >= 200 && code < 300:
 		return "", code
-	case code == 404 || code == 410 || code == 451:
+	case confirmedBrokenStatus(code):
 		return "confirmed", code
 	case code == 401 || code == 403 || code == 407:
 		return "auth", code
@@ -113,6 +122,10 @@ func probeLink(ctx context.Context, client *http.Client, link *url.URL) (string,
 	default:
 		return "other", code
 	}
+}
+
+func confirmedBrokenStatus(code int) bool {
+	return code == 404 || code == 410 || code == 451
 }
 
 var errNonPublicLink = errors.New("link check permits only public web destinations")

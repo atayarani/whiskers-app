@@ -2,7 +2,7 @@ import { Call, Events } from "/wails/runtime.js";
 import { bookmarkChanges } from "./edit-draft.mjs";
 import "./tag-manager.mjs";
 import { initRaindropPreview } from "./raindrop.mjs";
-import "./health.mjs";
+import { initHealthCorrections } from "./health.mjs";
 
 /* bm web ui — vanilla JS. No framework, no build step.
  * Single IIFE; module-scope `state` holds everything. */
@@ -558,6 +558,7 @@ import "./health.mjs";
   els.refresh.addEventListener("click", loadData);
 
   initRaindropPreview(() => state.canFileCapture, loadData);
+  initHealthCorrections(() => state.canFileCapture, loadData);
 
   els.sortToggle.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-sort]");
