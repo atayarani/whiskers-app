@@ -37,13 +37,13 @@ func TestDesktopReviewAuthorization(t *testing.T) {
 	const origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 	desktop, capture := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
 	body := `{"vault":` + strconvQuote(v.Name()) + `,"path":"guides/item.md","revision":"` + vault.Revision([]byte(files["guides/item.md"])) + `","decision":{"action":"accept-tags","tags":["atlas"],"registry_revision":"` + vault.Revision([]byte(files["tags.yaml"])) + `"}}`
-	call := func(test bool, method, token, source, payload string, want int) string {
+	call := func(writable bool, method, token, source, payload string, want int) string {
 		t.Helper()
-		selected := v
-		if !test {
-			selected = &companionVault{Vault: v.Vault}
+		dt := ""
+		if writable {
+			dt = desktop
 		}
-		h := bookmarksHandler(selected, host, capture, origin, desktop)
+		h := bookmarksHandler(v, host, capture, origin, dt)
 		req := httptest.NewRequest(method, "http://"+host+"/v1/desktop/review?vault="+url.QueryEscape(v.Name()), strings.NewReader(payload))
 		req.Header.Set("Content-Type", "application/json")
 		if token != "" {

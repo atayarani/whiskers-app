@@ -1,37 +1,84 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"io/fs"
 	"mime"
 	"net/http"
 	"strings"
+
+	"github.com/atayarani/whiskers/internal/vault"
 )
+
+type mergePreview struct {
+	vault.CollectionMergePreview
+	From         string `json:"-"`
+	To           string `json:"-"`
+	Confirmation string `json:"confirmation"`
+}
 
 func (v *companionVault) handleCollectionMerge(w http.ResponseWriter, r *http.Request, token string) {
 	if !requireBearer(w, r, token) {
 		return
 	}
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", "GET")
-		http.Error(w, "read only", http.StatusMethodNotAllowed)
-		return
+	switch r.Method {
+	case http.MethodGet:
+		query := r.URL.Query()
+		if query.Get("vault") != v.Name() {
+			http.Error(w, "wrong vault", http.StatusConflict)
+			return
+		}
+		from, to := query.Get("from"), query.Get("to")
+		if !fs.ValidPath(from) || !fs.ValidPath(to) || from == "." || to == "." || from == to {
+			http.Error(w, "expected two different collection paths", http.StatusBadRequest)
+			return
+		}
+		v.mu.Lock()
+		preview, err := v.PreviewCollectionMerge(from, to)
+		var out *mergePreview
+		if err == nil {
+			out = &mergePreview{CollectionMergePreview: preview, From: from, To: to, Confirmation: rand.Text()}
+			v.mergePreview = out
+		}
+		v.mu.Unlock()
+		writeDesktopResult(w, out, err, http.StatusOK)
+	case http.MethodPost:
+		contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if contentType != "application/json" {
+			http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
+			return
+		}
+		var input struct {
+			Vault        string `json:"vault"`
+			Confirmation string `json:"confirmation"`
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&input); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF || input.Confirmation == "" {
+			http.Error(w, "expected a merge preview confirmation", http.StatusBadRequest)
+			return
+		}
+		if input.Vault != v.Name() {
+			http.Error(w, "wrong vault", http.StatusConflict)
+			return
+		}
+		v.mu.Lock()
+		preview := v.mergePreview
+		if preview == nil || input.Confirmation != preview.Confirmation {
+			v.mu.Unlock()
+			http.Error(w, "preview the collection merge again", http.StatusConflict)
+			return
+		}
+		v.mergePreview = nil
+		result, err := v.ApplyCollectionMerge(preview.From, preview.To, preview.CollectionMergePreview)
+		v.mu.Unlock()
+		writeDesktopResult(w, result, err, http.StatusOK)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
-	query := r.URL.Query()
-	if query.Get("vault") != v.Name() {
-		http.Error(w, "wrong vault", http.StatusConflict)
-		return
-	}
-	from, to := query.Get("from"), query.Get("to")
-	if !fs.ValidPath(from) || !fs.ValidPath(to) || from == "." || to == "." || from == to {
-		http.Error(w, "expected two different collection paths", http.StatusBadRequest)
-		return
-	}
-	v.mu.Lock()
-	preview, err := v.PreviewCollectionMerge(from, to)
-	v.mu.Unlock()
-	writeDesktopResult(w, preview, err, http.StatusOK)
 }
 
 func (v *companionVault) handleCollection(w http.ResponseWriter, r *http.Request, token string) {

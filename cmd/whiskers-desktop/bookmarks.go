@@ -24,7 +24,6 @@ type BookmarkView struct {
 	vault         string
 	token         string
 	portable      *portableReader
-	testMode      bool
 	bookmarkLink  atomic.Pointer[string]
 	checkingLinks atomic.Bool
 	enriching     atomic.Bool
@@ -109,9 +108,7 @@ func (v *BookmarkView) Status() DesktopStatus {
 	}
 	mode := "companion-read-only"
 	if v.CanFileCapture() {
-		mode = "companion-managed-test"
-	} else if v.CanManage() {
-		mode = "companion-trash-only"
+		mode = "companion-managed"
 	}
 	return DesktopStatus{
 		Mode:      mode,

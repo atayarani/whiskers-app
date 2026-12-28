@@ -1,12 +1,23 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
 	"strings"
+
+	"github.com/atayarani/whiskers/internal/vault"
 )
+
+type tagPreview struct {
+	vault.TagPreview
+	Action       string `json:"-"`
+	Name         string `json:"-"`
+	Target       string `json:"-"`
+	Confirmation string `json:"confirmation"`
+}
 
 func (v *companionVault) handleTags(w http.ResponseWriter, r *http.Request, token string) {
 	if !requireBearer(w, r, token) {
@@ -24,7 +35,14 @@ func (v *companionVault) handleTags(w http.ResponseWriter, r *http.Request, toke
 		}
 		v.mu.Lock()
 		if action := q.Get("action"); action != "" {
-			result, err = v.PreviewTag(action, q.Get("name"), strings.TrimSpace(q.Get("target")))
+			name, target := q.Get("name"), strings.TrimSpace(q.Get("target"))
+			var preview vault.TagPreview
+			preview, err = v.PreviewTag(action, name, target)
+			if err == nil {
+				out := &tagPreview{TagPreview: preview, Action: action, Name: name, Target: target, Confirmation: rand.Text()}
+				v.tagPreview = out
+				result = out
+			}
 		} else {
 			result, err = v.ListTags()
 		}
@@ -36,15 +54,16 @@ func (v *companionVault) handleTags(w http.ResponseWriter, r *http.Request, toke
 			return
 		}
 		var input struct {
-			Vault    string `json:"vault"`
-			Action   string `json:"action"`
-			Name     string `json:"name"`
-			Value    string `json:"value"`
-			Revision string `json:"revision"`
+			Vault        string `json:"vault"`
+			Action       string `json:"action"`
+			Name         string `json:"name"`
+			Value        string `json:"value"`
+			Revision     string `json:"revision"`
+			Confirmation string `json:"confirmation"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
 		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&input); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF || len(input.Revision) != 64 {
+		if err := decoder.Decode(&input); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
 			http.Error(w, "expected tag details and a registry revision", http.StatusBadRequest)
 			return
 		}
@@ -52,14 +71,35 @@ func (v *companionVault) handleTags(w http.ResponseWriter, r *http.Request, toke
 			http.Error(w, "wrong vault", http.StatusConflict)
 			return
 		}
-		if input.Action != "create" && input.Action != "alias" {
-			http.Error(w, "only tag creation and alias addition are writable", http.StatusBadRequest)
+		switch input.Action {
+		case "create", "alias":
+			if len(input.Revision) != 64 || input.Confirmation != "" {
+				http.Error(w, "expected tag details and a registry revision", http.StatusBadRequest)
+				return
+			}
+			v.mu.Lock()
+			err = v.AddTag(input.Action, input.Name, input.Value, input.Revision)
+			v.mu.Unlock()
+			result, status = map[string]string{"path": "tags.yaml"}, http.StatusCreated
+		case "apply":
+			if input.Confirmation == "" || input.Name != "" || input.Value != "" || input.Revision != "" {
+				http.Error(w, "expected a tag preview confirmation", http.StatusBadRequest)
+				return
+			}
+			v.mu.Lock()
+			preview := v.tagPreview
+			if preview == nil || input.Confirmation != preview.Confirmation {
+				v.mu.Unlock()
+				http.Error(w, "preview the tag change again", http.StatusConflict)
+				return
+			}
+			v.tagPreview = nil
+			result, err = v.ApplyTag(preview.Action, preview.Name, preview.Target, preview.TagPreview)
+			v.mu.Unlock()
+		default:
+			http.Error(w, "only tag creation, alias addition, and confirmed preview apply are writable", http.StatusBadRequest)
 			return
 		}
-		v.mu.Lock()
-		err = v.AddTag(input.Action, input.Name, input.Value, input.Revision)
-		v.mu.Unlock()
-		result, status = map[string]string{"path": "tags.yaml"}, http.StatusCreated
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

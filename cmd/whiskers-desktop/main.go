@@ -66,7 +66,6 @@ func main() {
 	title := "Whiskers"
 	if view == nil {
 		view = newBookmarkView("http://"+net.JoinHostPort("127.0.0.1", strconv.Itoa(target.Port)), filepath.Clean(target.Vault), token)
-		view.testMode = *test != ""
 		title += " — " + filepath.Base(target.Vault)
 	}
 	web, err := fs.Sub(frontend, "web")

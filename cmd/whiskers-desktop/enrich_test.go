@@ -73,17 +73,16 @@ func TestBookmarkViewEnrich(t *testing.T) {
 	}))
 	defer server.Close()
 
-	// Non-test (live / read-only) views are refused.
-	liveView := newBookmarkView(server.URL, fixture, token)
-	if _, err := liveView.PreviewEnrich(t.Context(), false); err == nil {
-		t.Fatal("expected non-test PreviewEnrich refusal")
+	// Read-only views without a desktop token are refused.
+	readOnlyView := newBookmarkView(server.URL, fixture, "")
+	if _, err := readOnlyView.PreviewEnrich(t.Context(), false); err == nil {
+		t.Fatal("expected read-only PreviewEnrich refusal")
 	}
-	if _, err := liveView.ApplyEnrichment(t.Context(), vault.EnrichApply{}); err == nil {
-		t.Fatal("expected non-test ApplyEnrichment refusal")
+	if _, err := readOnlyView.ApplyEnrichment(t.Context(), vault.EnrichApply{}); err == nil {
+		t.Fatal("expected read-only ApplyEnrichment refusal")
 	}
 
 	view := newBookmarkView(server.URL, fixture, token)
-	view.testMode = true
 	view.previewEnrich = func(_ context.Context, queue vault.EnrichQueue) ([]vault.EnrichPlanItem, error) {
 		plans := make([]vault.EnrichPlanItem, len(queue.Items))
 		for i, item := range queue.Items {

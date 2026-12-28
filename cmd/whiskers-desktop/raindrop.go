@@ -46,7 +46,7 @@ type raindropMappingPreview struct {
 func (v *BookmarkView) PrepareRaindropMapping(ctx context.Context, source string) (raindropMappingPreview, error) {
 	var preview raindropMappingPreview
 	if !v.CanFileCapture() {
-		return preview, errors.New("import mapping requires a managed test vault")
+		return preview, errors.New("import mapping requires a managed companion")
 	}
 	rows, collections, err := v.previewRaindrop(ctx, source)
 	if err != nil {

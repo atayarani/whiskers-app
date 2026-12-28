@@ -93,9 +93,7 @@ func TestDesktopRaindropQueue(t *testing.T) {
 	call(h, v.Name(), captureToken, origin, additions, 403)
 	call(h, v.Name(), captureToken, "", additions, 401)
 	call(h, v.Name()+"-wrong", desktopToken, "", additions, 409)
-	v.testMode = false
-	call(h, v.Name(), desktopToken, "", additions, 404)
-	v.testMode = true
+	call(bookmarksHandler(v, host, captureToken, origin, ""), v.Name(), desktopToken, "", additions, 404)
 	call(h, v.Name(), desktopToken, "", vault.RaindropPlan{Rows: make([]vault.RaindropRow, vault.MaxRaindropBatch+1)}, 400)
 	if _, err := v.Lstat("tags.yaml"); !os.IsNotExist(err) {
 		t.Fatalf("a rejected request changed the registry: %v", err)

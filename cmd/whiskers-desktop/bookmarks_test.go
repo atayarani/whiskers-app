@@ -84,7 +84,6 @@ func TestEditBookmarkConflict(t *testing.T) {
 			}))
 			defer server.Close()
 			view := newBookmarkView(server.URL, fixture, token)
-			view.testMode = true
 			stale, err := view.EditBookmark(t.Context(), "guides/demo.md", rev, changes)
 			if stale != tc.wantStale || (err != nil) != tc.wantError {
 				t.Fatalf("got stale=%v err=%v, want stale=%v err=%v", stale, err, tc.wantStale, tc.wantError)
@@ -92,9 +91,9 @@ func TestEditBookmarkConflict(t *testing.T) {
 		})
 	}
 
-	view := newBookmarkView("http://127.0.0.1:1", fixture, token)
-	if stale, err := view.EditBookmark(t.Context(), "guides/demo.md", rev, changes); stale || err == nil {
-		t.Fatalf("expected non-test refusal, got stale=%v err=%v", stale, err)
+	readOnly := newBookmarkView("http://127.0.0.1:1", fixture, "")
+	if stale, err := readOnly.EditBookmark(t.Context(), "guides/demo.md", rev, changes); stale || err == nil {
+		t.Fatalf("expected read-only refusal, got stale=%v err=%v", stale, err)
 	}
 }
 
@@ -104,14 +103,13 @@ func TestBookmarkViewStatus(t *testing.T) {
 	if got := readOnly.Status(); got != (DesktopStatus{Mode: "companion-read-only", Companion: "http://127.0.0.1:9876", Vault: "/vaults/live", Writable: false}) {
 		t.Fatalf("read-only status: %+v", got)
 	}
-	trashOnly := newBookmarkView("http://127.0.0.1:9876", "/vaults/live", token)
-	if got := trashOnly.Status(); got != (DesktopStatus{Mode: "companion-trash-only", Companion: "http://127.0.0.1:9876", Vault: "/vaults/live", Writable: true}) {
-		t.Fatalf("trash-only status: %+v", got)
+	managedLive := newBookmarkView("http://127.0.0.1:9876", "/vaults/live", token)
+	if got := managedLive.Status(); got != (DesktopStatus{Mode: "companion-managed", Companion: "http://127.0.0.1:9876", Vault: "/vaults/live", Writable: true}) {
+		t.Fatalf("managed live status: %+v", got)
 	}
 	managed := newBookmarkView("http://127.0.0.1:9877", "/vaults/demo", token)
-	managed.testMode = true
 	got := managed.Status()
-	if got != (DesktopStatus{Mode: "companion-managed-test", Companion: "http://127.0.0.1:9877", Vault: "/vaults/demo", Writable: true}) {
+	if got != (DesktopStatus{Mode: "companion-managed", Companion: "http://127.0.0.1:9877", Vault: "/vaults/demo", Writable: true}) {
 		t.Fatalf("managed status: %+v", got)
 	}
 	raw, err := json.Marshal(got)

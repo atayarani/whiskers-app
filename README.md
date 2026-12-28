@@ -171,7 +171,7 @@ Push only the tag for the component you want to release. The Chrome manifest ver
 
 The preview shows new, duplicate, invalid, and skipped entries. It compares exact URLs with the current vault snapshot and with earlier entries in the export. It skips entries without a URL and links that do not use HTTP or HTTPS. It shows the exported folder, tags, and date without mapping them to the vault. It displays valid dates in UTC. The preview accepts UTF-8 exports up to 8 MiB and 10,000 entries. It never opens the links or writes to the vault.
 
-In a [managed test vault](docs/capture.md#add-and-file-bookmarks-in-the-desktop-demo), the preview also lets you map tags and folders for new bookmarks. It suggests existing tag names, unambiguous tag aliases, and matching full collection paths. Choose an existing target, skip the hint, or propose a new target. For a new tag, enter its canonical name and a description. For a new collection, enter a new path and a one-line filing boundary that says what belongs there. Use a top-level path or a path under an existing collection.
+In a [managed companion](docs/capture.md#add-and-file-bookmarks-in-the-desktop-demo) session, the preview also lets you map tags and folders for new bookmarks. It suggests existing tag names, unambiguous tag aliases, and matching full collection paths. Choose an existing target, skip the hint, or propose a new target. For a new tag, enter its canonical name and a description. For a new collection, enter a new path and a one-line filing boundary that says what belongs there. Use a top-level path or a path under an existing collection.
 
 Select **Approve mapping plan** to review the resolved bookmark hints and the additions you approved. Approval and closing the preview do not write to the vault. Loading another export or editing a mapping clears the approval.
 
@@ -188,11 +188,11 @@ Open **Vault health…** from the sidebar. Select **Refresh report** to read the
 
 Select **Check links** to check saved public HTTP and HTTPS URLs outside Trash. The check sends GET requests without browser credentials and does not change files. It lists HTTP `404`, `410`, and `451` separately from access restrictions, rate limits, and transient failures. A site can respond differently in your browser. The check skips private addresses, URLs with credentials, and nonstandard ports. Select **Cancel link check** or close the report to stop the check.
 
-In a managed test vault, select **Preview move…** next to an active filed bookmark with a confirmed HTTP `404`, `410`, or `451`. The preview shows the source, the destination in `_broken/`, and changes to `status` and `broken_at`. Select **Confirm move** to apply the correction. The move preserves the bookmark body and rejects stale previews and filename collisions. Other health findings do not propose automatic edits.
+In a managed companion session, select **Preview move…** next to an active filed bookmark with a confirmed HTTP `404`, `410`, or `451`. The preview shows the source, the destination in `_broken/`, and changes to `status` and `broken_at`. Select **Confirm move** to apply the correction. The move preserves the bookmark body and rejects stale previews and filename collisions. Other health findings do not propose automatic edits.
 
 ## Review pending bookmarks
 
-In a managed test vault, open **Review queue…** to review filed bookmarks marked `needs_review: true`. Select **Skip** to leave a bookmark unchanged. Skipped bookmarks return when you reopen the queue.
+In a managed companion session, open **Review queue…** to review filed bookmarks marked `needs_review: true`. Select **Skip** to leave a bookmark unchanged. Skipped bookmarks return when you reopen the queue.
 
 Choose a review action and confirm it before you apply it. You can accept selected proposed tags, reject proposals, choose an existing collection, or confirm the current placement. Accepting selected tags rejects the other proposed tags. Resolve a proposed collection before you accept tags. Low-confidence bookmarks remain pending until you confirm their placement.
 
@@ -200,7 +200,7 @@ Create a proposed tag with **Manage tags** before you accept it. Create a new co
 
 ## Enrich inbox bookmarks
 
-In a managed test vault, open **Enrich inbox…** to preview deterministic metadata extraction and classification without an AI model or third-party search. Select **Extract and preview** to fetch queued `_inbox/` pages under the same public-address network rules as **Check links**. Preview does not write files.
+In a managed companion session, open **Enrich inbox…** to preview deterministic metadata extraction and classification without an AI model or third-party search. Select **Extract and preview** to fetch queued `_inbox/` pages under the same public-address network rules as **Check links**. Preview does not write files.
 
 Whiskers extracts `<title>`, `<meta name="description">`, Open Graph fields, JSON-LD author and publication metadata, and `<link rel="canonical">` hints. It keeps the saved URL unchanged and falls back to the capture title when a page is sparse or blocked. It applies registered tag aliases from `tags.yaml`, optional exact-host rules from `domain_rules.yaml`, and existing collection boundaries. Ambiguous captures remain in `_inbox/` for human review, and sparse or blocked filings are marked `needs_review: true`. Enrichment never creates tags or collections.
 

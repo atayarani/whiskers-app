@@ -1,6 +1,6 @@
 import { Call, Events } from "/wails/runtime.js";
 import { bookmarkChanges } from "./edit-draft.mjs";
-import "./tag-manager.mjs";
+import { initTagManager } from "./tag-manager.mjs";
 import { initRaindropPreview } from "./raindrop.mjs";
 import { initHealthCorrections } from "./health.mjs";
 import { initReviewQueue } from "./review.mjs";
@@ -128,8 +128,7 @@ import { initEnrich } from "./enrich.mjs";
       const modes = {
         portable: "Mode: Portable reader (read-only)",
         "companion-read-only": "Mode: Go companion (read-only)",
-        "companion-trash-only": "Mode: Go companion (Trash and restore)",
-        "companion-managed-test": "Mode: Go companion (managed test)",
+        "companion-managed": "Mode: Go companion (managed)",
       };
       $("settings-mode").textContent = modes[info.mode] || `Mode: ${info.mode}`;
       $("settings-companion").textContent = info.companion
@@ -559,6 +558,7 @@ import { initEnrich } from "./enrich.mjs";
 
   els.refresh.addEventListener("click", loadData);
 
+  initTagManager(loadData);
   initRaindropPreview(() => state.canFileCapture, loadData);
   initHealthCorrections(() => state.canFileCapture, loadData);
   initReviewQueue(loadData);
@@ -797,9 +797,18 @@ import { initEnrich } from "./enrich.mjs";
   const mergePreview = $("merge-preview");
   const mergeResults = $("merge-results");
   const mergeStatus = $("merge-status");
+  const mergeApplyControls = $("merge-apply-controls");
+  const mergeConfirm = $("merge-confirm");
+  const mergeApply = $("merge-apply");
   let mergeDraft;
+  let mergeConfirmation;
+  let mergeBusy = false;
 
   function resetMergeResults() {
+    mergeConfirmation = undefined;
+    mergeConfirm.checked = false;
+    mergeApplyControls.hidden = true;
+    mergeApply.disabled = true;
     mergeResults.replaceChildren();
     mergeResults.hidden = true;
     mergeStatus.textContent = "";
@@ -833,10 +842,49 @@ import { initEnrich } from "./enrich.mjs";
   }
 
   mergeDestination.addEventListener("change", resetMergeResults);
+  mergeConfirm.addEventListener("change", () => {
+    mergeApply.disabled = mergeBusy || !mergeConfirmation || !mergeConfirm.checked;
+  });
+  mergeDialog.addEventListener("cancel", event => { if (mergeBusy) event.preventDefault(); });
+  mergeDialog.addEventListener("close", () => { if (!mergeDialog.open) resetMergeResults(); });
+  mergeApply.addEventListener("click", async () => {
+    if (mergeBusy || !mergeConfirmation || !mergeConfirm.checked) return;
+    const token = mergeConfirmation;
+    const to = mergeDestination.value;
+    mergeBusy = true;
+    mergeConfirmation = undefined;
+    mergeConfirm.checked = false;
+    mergeApplyControls.hidden = true;
+    mergePreview.disabled = mergeDestination.disabled = mergeApply.disabled = true;
+    mergeStatus.textContent = "Applying collection merge…";
+    try {
+      const res = await Call.ByName("main.BookmarkView.ApplyCollectionMerge", token);
+      mergeResults.replaceChildren();
+      mergeSection("Moved bookmarks", (res.moved ?? []).map(item => `${item.from} → ${item.to}`));
+      mergeSection("Updated inbox hints", res.updatedHints ?? []);
+      mergeSection("Updated pending proposals", res.updatedProposals ?? []);
+      if (res.failures?.length) {
+        mergeSection("Failures", res.failures.map(item => `${item.path}: ${item.error}`));
+      }
+      mergeResults.hidden = false;
+      if (res.sourceRemoved && state.selectedCollection === mergeDraft?.from) {
+        state.selectedCollection = to;
+      }
+      await loadData();
+      const removedNote = res.sourceRemoved ? " Removed empty source collection." : " Source collection kept.";
+      const failureNote = res.failures?.length ? ` ${res.failures.length} failed.` : "";
+      mergeStatus.textContent = `Merge complete: moved ${res.moved?.length ?? 0} bookmarks.${removedNote}${failureNote}`;
+    } catch (error) {
+      mergeStatus.textContent = error.message;
+    } finally {
+      mergeBusy = false;
+      mergePreview.disabled = mergeDestination.disabled = false;
+    }
+  });
   mergeForm.addEventListener("submit", async event => {
     if (event.submitter?.formMethod === "dialog") return;
     event.preventDefault();
-    if (mergePreview.disabled || !mergeDestination.value) return;
+    if (mergeBusy || mergePreview.disabled || !mergeDestination.value) return;
     const draft = mergeDraft;
     const to = mergeDestination.value;
     resetMergeResults();
@@ -849,12 +897,16 @@ import { initEnrich } from "./enrich.mjs";
       const reference = item => `${item.path}: ${item.value} → ${to}`;
       const collisions = preview.moves.filter(item => item.collision);
       mergeSection("Bookmark moves", preview.moves.filter(item => !item.collision).map(move));
-      mergeSection("Filename collisions", collisions.map(move));
+      mergeSection("Filename collisions (new suffixes will be added)", collisions.map(move));
       mergeSection("Inbox hints", preview.inboxHints.map(reference));
       mergeSection("Pending proposals", preview.proposals.map(reference));
       mergeSection("Not included in the move", preview.excluded);
       mergeResults.hidden = false;
-      mergeStatus.textContent = collisions.length ? "Conflicting moves would need new filenames." : "Preview ready.";
+      mergeConfirmation = preview.confirmation;
+      mergeApplyControls.hidden = !mergeConfirmation;
+      mergeConfirm.checked = false;
+      mergeApply.disabled = true;
+      mergeStatus.textContent = collisions.length ? "Preview ready. Colliding moves will receive hash-suffixed filenames." : "Preview ready. No files changed.";
     } catch (error) {
       if (mergeDraft === draft && mergeDialog.open) mergeStatus.textContent = error.message;
     } finally {

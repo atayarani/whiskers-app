@@ -197,4 +197,100 @@ func TestDesktopTagManagement(t *testing.T) {
 	if len(remove.References) != 5 || !reflect.DeepEqual(beforePreview, inventory()) {
 		t.Fatal("preview missed a reference or changed files")
 	}
+
+	// Test confirmed bulk tag rename, merge, and remove apply with stale checks and note preservation.
+	previewConfirm := func(action, name, target string) tagPreview {
+		t.Helper()
+		q := url.Values{"vault": {v.Name()}, "action": {action}, "name": {name}, "target": {target}}
+		body := request("GET", q.Encode(), management, "", nil, http.StatusOK)
+		var tp tagPreview
+		if err := json.Unmarshal(body, &tp); err != nil || tp.Confirmation == "" {
+			t.Fatalf("missing tag preview confirmation: %s (%v)", body, err)
+		}
+		return tp
+	}
+	applyTag := func(confirmation string, want int) vault.TagApplyResult {
+		t.Helper()
+		body := request("POST", "", management, "", map[string]string{
+			"vault": v.Name(), "action": "apply", "confirmation": confirmation,
+		}, want)
+		var res vault.TagApplyResult
+		if want == http.StatusOK {
+			if err := json.Unmarshal(body, &res); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return res
+	}
+
+	// Bogus confirmation rejected without changes.
+	applyTag("bogus-token", http.StatusConflict)
+
+	// Stale preview rejected when a referenced bookmark changes between preview and apply.
+	staleRename := previewConfirm("rename", "cli", "terminal-tools")
+	origBroken, _ := os.ReadFile(filepath.Join(root, "_broken/dead.md"))
+	put("_broken/dead.md", string(origBroken)+"\n")
+	applyTag(staleRename.Confirmation, http.StatusConflict)
+	if got, _ := os.ReadFile(filepath.Join(root, "tags.yaml")); !strings.Contains(string(got), "name: cli") {
+		t.Fatal("stale tag apply mutated tags.yaml")
+	}
+
+	// 1. Confirmed rename: cli -> terminal-tools (preserves comments/unknown/CRLF; reports legacy guides/two.md in failures).
+	renamePlan := previewConfirm("rename", "cli", "terminal-tools")
+	renameRes := applyTag(renamePlan.Confirmation, http.StatusOK)
+	applyTag(renamePlan.Confirmation, http.StatusConflict) // one-time token
+	if !renameRes.RegistryUpdated || len(renameRes.UpdatedFiles) != 3 || len(renameRes.Failures) != 1 || renameRes.Failures[0].Path != "guides/two.md" {
+		t.Fatalf("unexpected rename apply result: %+v", renameRes)
+	}
+	regAfterRename, _ := os.ReadFile(filepath.Join(root, "tags.yaml"))
+	for _, wantText := range []string{"# Controlled tags", "metadata: {keep: true}", "name: terminal-tools # old name", "unknown: {nested: keep}"} {
+		if !strings.Contains(string(regAfterRename), wantText) {
+			t.Fatalf("renamed registry missing %q:\n%s", wantText, regAfterRename)
+		}
+	}
+	if strings.Contains(strings.ReplaceAll(string(regAfterRename), "\r\n", ""), "\n") {
+		t.Fatal("renamed registry lost CRLF")
+	}
+	oneAfterRename, _ := os.ReadFile(filepath.Join(root, "guides/one.md"))
+	if !strings.Contains(string(oneAfterRename), "tags: [terminal-tools, tools, other, other]") ||
+		!strings.Contains(string(oneAfterRename), "proposed_tags: [terminal-tools, pending]") ||
+		!strings.HasSuffix(string(oneAfterRename), "Private fixture notes  ") {
+		t.Fatalf("bad guides/one.md after rename:\n%s", oneAfterRename)
+	}
+	// Legacy guides/two.md was reported in Failures and left untouched.
+	if got, _ := os.ReadFile(filepath.Join(root, "guides/two.md")); !strings.Contains(string(got), "title: Legacy: Terminal") {
+		t.Fatalf("legacy guides/two.md corrupted:\n%s", got)
+	}
+
+	// 2. Confirmed merge: terminal-tools -> tools (deduplicates tags, merges aliases into tools).
+	mergePlan := previewConfirm("merge", "terminal-tools", "tools")
+	mergeRes := applyTag(mergePlan.Confirmation, http.StatusOK)
+	if !mergeRes.RegistryUpdated || len(mergeRes.UpdatedFiles) != 3 || len(mergeRes.Failures) != 0 {
+		t.Fatalf("unexpected merge apply result: %+v", mergeRes)
+	}
+	oneAfterMerge, _ := os.ReadFile(filepath.Join(root, "guides/one.md"))
+	if !strings.Contains(string(oneAfterMerge), "tags: [tools, other, other]") ||
+		!strings.Contains(string(oneAfterMerge), "proposed_tags: [tools, pending]") ||
+		!strings.HasSuffix(string(oneAfterMerge), "Private fixture notes  ") {
+		t.Fatalf("bad guides/one.md after merge:\n%s", oneAfterMerge)
+	}
+	inboxAfterMerge, _ := os.ReadFile(filepath.Join(root, "_inbox/capture.md"))
+	if !strings.Contains(string(inboxAfterMerge), "imported_tags: [tools]") || !strings.HasSuffix(string(inboxAfterMerge), "Private fixture notes  ") {
+		t.Fatalf("bad _inbox/capture.md after merge:\n%s", inboxAfterMerge)
+	}
+
+	// 3. Confirmed remove: other (removes from tags.yaml and bookmarks).
+	removePlan := previewConfirm("remove", "other", "")
+	removeRes := applyTag(removePlan.Confirmation, http.StatusOK)
+	if !removeRes.RegistryUpdated || len(removeRes.UpdatedFiles) != 1 || removeRes.UpdatedFiles[0] != "guides/one.md" {
+		t.Fatalf("unexpected remove apply result: %+v", removeRes)
+	}
+	oneAfterRemove, _ := os.ReadFile(filepath.Join(root, "guides/one.md"))
+	if !strings.Contains(string(oneAfterRemove), "tags: [tools]") || strings.Contains(string(oneAfterRemove), "other") {
+		t.Fatalf("bad guides/one.md after remove:\n%s", oneAfterRemove)
+	}
+	// _trash/old.md must remain untouched throughout all bulk tag changes.
+	if got, _ := os.ReadFile(filepath.Join(root, "_trash/old.md")); got == nil || !strings.Contains(string(got), "tags: [cli]") {
+		t.Fatalf("trash record was modified:\n%s", got)
+	}
 }

@@ -88,7 +88,8 @@ func TestDesktopCollectionMove(t *testing.T) {
 		}
 	}
 	input := map[string]string{"vault": v.Name(), "path": source, "revision": vault.Revision([]byte(original)), "collection": target}
-	call(bookmarksHandler(live, host, captureToken, "", desktopToken), route, input, desktopToken, "", 404)
+	call(bookmarksHandler(live, host, captureToken, "", ""), route, input, desktopToken, "", 404)
+	call(bookmarksHandler(live, host, captureToken, "", desktopToken), route, input, desktopToken, "", 409)
 	call(bookmarksHandler(v, host, captureToken, "", ""), route, input, desktopToken, "", 404)
 	call(h, route, input, captureToken, "", 401)
 	call(h, route, input, desktopToken, "chrome-extension://fixture", 403)

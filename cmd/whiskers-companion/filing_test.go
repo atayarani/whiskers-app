@@ -76,9 +76,11 @@ func TestDesktopCaptureAndFiling(t *testing.T) {
 	}
 	defer live.Close()
 	liveHandler := bookmarksHandler(live, host, captureToken, "", desktopToken)
-	call(liveHandler, "POST", captures, desktopToken, "", capture, 404, nil)
-	call(liveHandler, "GET", optionsRoute, desktopToken, "", nil, 404, nil)
-	call(liveHandler, "POST", filing, desktopToken, "", nil, 404, nil)
+	call(bookmarksHandler(live, host, captureToken, "", ""), "POST", captures, desktopToken, "", capture, 404, nil)
+	call(liveHandler, "POST", captures, desktopToken, "", capture, 409, nil)
+	liveCapture := map[string]string{"vault": live.Name(), "url": "https://docs.example/live-desktop", "title": "Live example"}
+	call(liveHandler, "POST", captures, desktopToken, "", liveCapture, 201, nil)
+	call(liveHandler, "GET", "/v1/desktop/filing-options?vault="+url.QueryEscape(live.Name()), desktopToken, "", nil, 200, nil)
 	call(handler, "POST", captures, captureToken, "", capture, 401, nil)
 	call(handler, "POST", captures, desktopToken, "https://docs.example", capture, 403, nil)
 	call(bookmarksHandler(v, host, "", "", ""), "POST", captures, desktopToken, "", capture, 404, nil)

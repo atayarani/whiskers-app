@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strings"
 
@@ -34,12 +35,20 @@ type TagReferenceChange struct {
 }
 
 type TagPreview struct {
-	Registry   []TagRegistryChange  `json:"registry"`
-	References []TagReferenceChange `json:"references"`
-	Skipped    int                  `json:"skipped"`
+	Registry         []TagRegistryChange  `json:"registry"`
+	References       []TagReferenceChange `json:"references"`
+	Skipped          int                  `json:"skipped"`
+	registryRevision string
+	fileRevisions    map[string]string
 }
 
-func (v *Vault) scanTagReferences(visit func(name, field string, values []string)) (int, error) {
+type TagApplyResult struct {
+	RegistryUpdated bool          `json:"registryUpdated"`
+	UpdatedFiles    []string      `json:"updatedFiles"`
+	Failures        []BulkFailure `json:"failures"`
+}
+
+func (v *Vault) scanTagReferences(visit func(name, rev, field string, values []string)) (int, error) {
 	data, err := v.List()
 	if err != nil {
 		return 0, err
@@ -59,7 +68,8 @@ func (v *Vault) scanTagReferences(visit func(name, field string, values []string
 		if err != nil {
 			return skipped, err
 		}
-		if b.Revision != "" && b.Revision != Revision(raw) {
+		rawRev := Revision(raw)
+		if b.Revision != "" && b.Revision != rawRev {
 			return skipped, ErrTagStale
 		}
 		start := bytes.IndexByte(raw, '\n') + 1
@@ -85,7 +95,7 @@ func (v *Vault) scanTagReferences(visit func(name, field string, values []string
 		for _, field := range fields {
 			var values []string
 			if node := yamlField(doc.Content[0], field); node != nil && node.Decode(&values) == nil && len(values) > 0 {
-				visit(b.Path, field, values)
+				visit(b.Path, rawRev, field, values)
 			}
 		}
 	}
@@ -105,7 +115,7 @@ func (v *Vault) ListTags() (TagCatalog, error) {
 		catalog.Tags[i].TagEntry = tag
 		index[tag.Name] = i
 	}
-	catalog.Skipped, err = v.scanTagReferences(func(_, field string, values []string) {
+	catalog.Skipped, err = v.scanTagReferences(func(_, _, field string, values []string) {
 		seen := map[string]bool{}
 		for _, value := range values {
 			i, ok := index[value]
@@ -128,11 +138,16 @@ func (v *Vault) ListTags() (TagCatalog, error) {
 
 // PreviewTag reports changes but never publishes files.
 func (v *Vault) PreviewTag(action, name, target string) (TagPreview, error) {
-	result := TagPreview{Registry: []TagRegistryChange{}, References: []TagReferenceChange{}}
-	_, _, _, tags, err := v.readTagRegistry()
+	result := TagPreview{
+		Registry:      []TagRegistryChange{},
+		References:    []TagReferenceChange{},
+		fileRevisions: map[string]string{},
+	}
+	raw, _, _, tags, err := v.readTagRegistry()
 	if err != nil {
 		return result, err
 	}
+	result.registryRevision = Revision(raw)
 	i := tagIndex(tags, name)
 	if i < 0 || name == target {
 		return result, ErrTagConflict
@@ -175,7 +190,7 @@ func (v *Vault) PreviewTag(action, name, target string) (TagPreview, error) {
 	default:
 		return result, ErrTagInput
 	}
-	result.Skipped, err = v.scanTagReferences(func(path, field string, values []string) {
+	result.Skipped, err = v.scanTagReferences(func(path, rev, field string, values []string) {
 		if !slices.Contains(values, name) {
 			return
 		}
@@ -196,7 +211,215 @@ func (v *Vault) PreviewTag(action, name, target string) (TagPreview, error) {
 			}
 			updated = append(updated, value)
 		}
+		result.fileRevisions[path] = rev
 		result.References = append(result.References, TagReferenceChange{Path: path, Field: field, Before: values, After: updated})
 	})
 	return result, err
+}
+
+// ApplyTag revalidates the tag registry and every affected file before applying a confirmed preview.
+// The caller must serialize vault writes.
+func (v *Vault) ApplyTag(action, name, target string, preview TagPreview) (TagApplyResult, error) {
+	result := TagApplyResult{UpdatedFiles: []string{}, Failures: []BulkFailure{}}
+	current, err := v.PreviewTag(action, name, target)
+	if err != nil {
+		return result, err
+	}
+	if !tagPreviewsEqual(preview, current) {
+		return result, ErrTagStale
+	}
+	raw, doc, list, tags, err := v.readTagRegistry()
+	if err != nil {
+		return result, err
+	}
+	if raw == nil || Revision(raw) != preview.registryRevision {
+		return result, ErrTagStale
+	}
+	if reviewUnsupportedYAML(doc) {
+		return result, ErrTagRegistry
+	}
+	updatedRegistry, err := buildUpdatedTagRegistry(raw, doc, list, tags, action, name, target)
+	if err != nil {
+		return result, err
+	}
+
+	// Publish tags.yaml atomically first. If this fails, zero files changed.
+	if err := v.moveFile(Bookmark{Path: registryPath, Revision: preview.registryRevision}, registryPath, func([]byte) ([]byte, error) {
+		return updatedRegistry, nil
+	}); err != nil {
+		if errors.Is(err, ErrMoveConflict) {
+			return result, ErrTagStale
+		}
+		return result, err
+	}
+	result.RegistryUpdated = true
+
+	// Group reference changes by file path so each bookmark is updated in one atomic move.
+	byPath := map[string][]TagReferenceChange{}
+	var paths []string
+	for _, ref := range preview.References {
+		if _, exists := byPath[ref.Path]; !exists {
+			paths = append(paths, ref.Path)
+		}
+		byPath[ref.Path] = append(byPath[ref.Path], ref)
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		rev := preview.fileRevisions[p]
+		changes := byPath[p]
+		if err := v.moveFile(Bookmark{Path: p, Revision: rev}, p, func(raw []byte) ([]byte, error) {
+			return applyTagFieldUpdates(raw, changes)
+		}); err != nil {
+			result.Failures = append(result.Failures, BulkFailure{Path: p, Error: err.Error()})
+			continue
+		}
+		result.UpdatedFiles = append(result.UpdatedFiles, p)
+	}
+	return result, nil
+}
+
+func tagPreviewsEqual(a, b TagPreview) bool {
+	if a.registryRevision == "" || a.registryRevision != b.registryRevision || a.Skipped != b.Skipped {
+		return false
+	}
+	if len(a.Registry) != len(b.Registry) || len(a.References) != len(b.References) || len(a.fileRevisions) != len(b.fileRevisions) {
+		return false
+	}
+	for i := range a.Registry {
+		if !tagEntryEqual(a.Registry[i].Before, b.Registry[i].Before) {
+			return false
+		}
+		if (a.Registry[i].After == nil) != (b.Registry[i].After == nil) {
+			return false
+		}
+		if a.Registry[i].After != nil && !tagEntryEqual(*a.Registry[i].After, *b.Registry[i].After) {
+			return false
+		}
+	}
+	for i := range a.References {
+		if a.References[i].Path != b.References[i].Path || a.References[i].Field != b.References[i].Field ||
+			!slices.Equal(a.References[i].Before, b.References[i].Before) || !slices.Equal(a.References[i].After, b.References[i].After) {
+			return false
+		}
+	}
+	for k, v := range a.fileRevisions {
+		if b.fileRevisions[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+func tagEntryEqual(a, b TagEntry) bool {
+	return a.Name == b.Name && a.Description == b.Description && slices.Equal(a.Aliases, b.Aliases)
+}
+
+func buildUpdatedTagRegistry(raw []byte, doc, list *yaml.Node, tags []TagEntry, action, name, target string) ([]byte, error) {
+	i := tagIndex(tags, name)
+	if i < 0 {
+		return nil, ErrTagConflict
+	}
+	switch action {
+	case "rename":
+		nameNode := yamlField(list.Content[i], "name")
+		if nameNode == nil {
+			return nil, ErrTagRegistry
+		}
+		nameNode.Value = target
+	case "merge":
+		j := tagIndex(tags, target)
+		if j < 0 {
+			return nil, ErrTagConflict
+		}
+		merged := tags[j]
+		merged.Aliases = append([]string{}, merged.Aliases...)
+		var added []string
+		for _, alias := range append([]string{name}, tags[i].Aliases...) {
+			if !tagNameTaken([]TagEntry{merged}, alias) {
+				merged.Aliases = append(merged.Aliases, alias)
+				added = append(added, alias)
+			}
+		}
+		destEntry := list.Content[j]
+		aliasesNode := yamlField(destEntry, "aliases")
+		if aliasesNode == nil {
+			aliasesNode = &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
+			destEntry.Content = append(destEntry.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "aliases"}, aliasesNode)
+		} else if aliasesNode.Kind != yaml.SequenceNode {
+			return nil, ErrTagRegistry
+		}
+		for _, alias := range added {
+			var n yaml.Node
+			if err := n.Encode(alias); err != nil {
+				return nil, err
+			}
+			aliasesNode.Content = append(aliasesNode.Content, &n)
+		}
+		list.Content = append(list.Content[:i], list.Content[i+1:]...)
+	case "remove":
+		list.Content = append(list.Content[:i], list.Content[i+1:]...)
+		for _, entry := range list.Content {
+			aliasesNode := yamlField(entry, "aliases")
+			if aliasesNode == nil || aliasesNode.Kind != yaml.SequenceNode {
+				continue
+			}
+			kept := make([]*yaml.Node, 0, len(aliasesNode.Content))
+			for _, item := range aliasesNode.Content {
+				if item.Value != name {
+					kept = append(kept, item)
+				}
+			}
+			aliasesNode.Content = kept
+		}
+	default:
+		return nil, ErrTagInput
+	}
+	var updated bytes.Buffer
+	encoder := yaml.NewEncoder(&updated)
+	encoder.SetIndent(2)
+	if err := errors.Join(encoder.Encode(doc), encoder.Close()); err != nil {
+		return nil, err
+	}
+	data := updated.Bytes()
+	if bytes.Contains(raw, []byte("\r\n")) && !bytes.Contains(bytes.ReplaceAll(raw, []byte("\r\n"), nil), []byte("\n")) {
+		data = bytes.ReplaceAll(data, []byte("\n"), []byte("\r\n"))
+	}
+	return data, nil
+}
+
+func applyTagFieldUpdates(raw []byte, changes []TagReferenceChange) ([]byte, error) {
+	opening, header, closing, body, eol, ok := splitEditRecord(raw)
+	if !ok {
+		return nil, ErrMoveConflict
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal([]byte(header), &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode || reviewUnsupportedYAML(&doc) {
+		return nil, ErrMoveConflict
+	}
+	mapping := doc.Content[0]
+	for _, change := range changes {
+		var node yaml.Node
+		if err := node.Encode(change.After); err != nil {
+			return nil, err
+		}
+		node.Style = yaml.FlowStyle
+		found := false
+		for i := 0; i < len(mapping.Content); i += 2 {
+			if mapping.Content[i].Value == change.Field {
+				old := mapping.Content[i+1]
+				node.HeadComment, node.LineComment, node.FootComment = old.HeadComment, old.LineComment, old.FootComment
+				mapping.Content[i+1] = &node
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, ErrMoveConflict
+		}
+	}
+	encoded, err := yaml.Marshal(&doc)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(opening + strings.ReplaceAll(string(encoded), "\n", eol) + closing + body), nil
 }

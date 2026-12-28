@@ -46,13 +46,13 @@ func TestDesktopEnrichAuthorizationAndWrites(t *testing.T) {
 	const host = "127.0.0.1:12345"
 	const origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 	desktop, capture := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
-	call := func(test bool, method, rawQuery, token, source, payload string, want int) string {
+	call := func(writable bool, method, rawQuery, token, source, payload string, want int) string {
 		t.Helper()
-		selected := v
-		if !test {
-			selected = &companionVault{Vault: v.Vault}
+		dt := ""
+		if writable {
+			dt = desktop
 		}
-		h := bookmarksHandler(selected, host, capture, origin, desktop)
+		h := bookmarksHandler(v, host, capture, origin, dt)
 		req := httptest.NewRequest(method, "http://"+host+"/v1/desktop/enrich"+rawQuery, strings.NewReader(payload))
 		if method == http.MethodPost {
 			req.Header.Set("Content-Type", "application/json")

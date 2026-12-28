@@ -95,7 +95,8 @@ func TestDesktopCollectionManagement(t *testing.T) {
 			t.Fatalf("unexpected bytes at %s: %q (%v)", name, raw, err)
 		}
 	}
-	call(bookmarksHandler(live, host, capture, "", management), "POST", route, management, "", input, 404)
+	call(bookmarksHandler(live, host, capture, "", ""), "POST", route, management, "", input, 404)
+	call(bookmarksHandler(live, host, capture, "", management), "POST", route, management, "", map[string]string{"vault": live.Name(), "action": "create", "path": ".", "name": "live-collection", "boundary": "Live boundary."}, 201)
 	call(h, "POST", route, capture, "", input, 401)
 	call(h, "POST", route, management, "chrome-extension://fixture", input, 403)
 	for _, name := range []string{"../outside", "_trash", "outputs"} {

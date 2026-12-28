@@ -220,6 +220,10 @@
         <button id="tag-submit" type="submit">Create tag</button>
       </fieldset>
       <div id="tag-results" role="region" aria-label="Tag preview results" tabindex="0" hidden></div>
+      <div id="tag-apply-controls" hidden>
+        <label><input id="tag-confirm" type="checkbox"> I confirm this tag change.</label>
+        <button id="tag-apply" type="button" disabled>Apply tag change</button>
+      </div>
       <div class="dialog-actions">
         <button id="tag-close" type="submit" formmethod="dialog" formnovalidate>Close</button>
       </div>
@@ -227,13 +231,17 @@
   </dialog>
   <dialog id="merge-dialog" class="write-dialog" aria-labelledby="merge-heading">
     <form id="merge-form">
-      <h2 id="merge-heading">Preview collection merge</h2>
+      <h2 id="merge-heading">Merge collection</h2>
       <p id="merge-source"></p>
-      <p>No files will change.</p>
+      <p>Preview before applying. Closing without applying changes nothing.</p>
       <label for="merge-destination">Destination collection</label>
       <select id="merge-destination" required></select>
       <p id="merge-status" role="status"></p>
       <div id="merge-results" role="region" aria-label="Merge preview results" tabindex="0" hidden></div>
+      <div id="merge-apply-controls" hidden>
+        <label><input id="merge-confirm" type="checkbox"> I confirm this collection merge.</label>
+        <button id="merge-apply" type="button" disabled>Apply merge</button>
+      </div>
       <div class="dialog-actions">
         <button id="merge-preview" type="submit">Preview</button>
         <button type="submit" formmethod="dialog" formnovalidate>Close</button>

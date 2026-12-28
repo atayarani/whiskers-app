@@ -92,11 +92,11 @@ func TestRaindropMapping(t *testing.T) {
 	    <DT><A HREF="https://example.test/duplicate" TAGS="ignoreme">Duplicate</A>
 	  </DL></DL>
 	</DL>`
-	view := newBookmarkView(server.URL, "/fixture", "fixture-token")
-	if _, err := view.PrepareRaindropMapping(t.Context(), export); err == nil {
-		t.Fatal("allowed mapping outside a managed test vault")
+	readOnly := newBookmarkView(server.URL, "/fixture", "")
+	if _, err := readOnly.PrepareRaindropMapping(t.Context(), export); err == nil {
+		t.Fatal("allowed mapping without a desktop token")
 	}
-	view.testMode = true
+	view := newBookmarkView(server.URL, "/fixture", "fixture-token")
 	preview, err := view.PrepareRaindropMapping(t.Context(), export)
 	if err != nil || preview.MappingError != "" {
 		t.Fatalf("preview failed: %v %+v", err, preview)

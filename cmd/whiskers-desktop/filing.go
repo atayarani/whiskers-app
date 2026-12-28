@@ -15,7 +15,7 @@ import (
 )
 
 func (v *BookmarkView) CanFileCapture() bool {
-	return v.testMode && v.portable == nil && v.CanManage()
+	return v.portable == nil && v.CanManage()
 }
 
 func (v *BookmarkView) CaptureURL(ctx context.Context, rawURL, title string) (json.RawMessage, error) {
@@ -55,9 +55,21 @@ func (v *BookmarkView) AddTag(ctx context.Context, action, name, value, revision
 	})
 }
 
+func (v *BookmarkView) ApplyTag(ctx context.Context, confirmation string) (json.RawMessage, error) {
+	return v.desktopRequest(ctx, http.MethodPost, "tags", map[string]string{
+		"vault": v.vault, "action": "apply", "confirmation": confirmation,
+	})
+}
+
 func (v *BookmarkView) PreviewCollectionMerge(ctx context.Context, from, to string) (json.RawMessage, error) {
 	query := url.Values{"vault": {v.vault}, "from": {from}, "to": {to}}
 	return v.desktopRequest(ctx, http.MethodGet, "collection-merge?"+query.Encode(), nil)
+}
+
+func (v *BookmarkView) ApplyCollectionMerge(ctx context.Context, confirmation string) (json.RawMessage, error) {
+	return v.desktopRequest(ctx, http.MethodPost, "collection-merge", map[string]string{
+		"vault": v.vault, "confirmation": confirmation,
+	})
 }
 
 func (v *BookmarkView) PreviewCollection(ctx context.Context, path string) (json.RawMessage, error) {
@@ -91,7 +103,7 @@ func (v *BookmarkView) EditBookmark(ctx context.Context, path, revision string, 
 
 func (v *BookmarkView) desktopRequest(ctx context.Context, method, endpoint string, input any) (json.RawMessage, error) {
 	if !v.CanFileCapture() {
-		return nil, errors.New("desktop writes require a managed test vault")
+		return nil, errors.New("desktop writes require a managed companion")
 	}
 	var body io.Reader
 	if input != nil {

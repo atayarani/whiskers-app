@@ -182,7 +182,7 @@ Restore requires the original collection and refuses to overwrite a file. Reload
 
 ## Add and file bookmarks in the desktop demo
 
-Use the same managed test companion and desktop commands as in [Trash and restore in the demo](#trash-and-restore-in-the-demo). These controls require `-test-vault` and a desktop management token. The Finder bundle, the live vault, and the Chrome capture token cannot use the new controls.
+Use a managed companion and desktop session configured with `WHISKERS_DESKTOP_TOKEN` (on either `-test-vault` or `-live-vault`), as shown in [Trash and restore in the demo](#trash-and-restore-in-the-demo). Packaged Finder bundles and the Chrome capture token remain read-only for desktop management.
 
 1. Add `tags: [{name: reference}]` to a new `tags.yaml` in the demo vault if it has no vocabulary file.
 2. Select **Add bookmark…** in the desktop sidebar.
@@ -197,37 +197,37 @@ A duplicate capture does not add a record. Filing does not add vocabulary. It pr
 
 ## Edit a filed bookmark in the desktop demo
 
-Use a managed test vault to edit a filed bookmark. Select **Edit…** on the bookmark. The editor can change the title, URL, description, tags, and private notes. It keeps the same Markdown path. You can add registered tags or retain existing tags that are not registered.
+In a managed companion session, edit a filed bookmark by selecting **Edit…** on the bookmark. The editor can change the title, URL, description, tags, and private notes. It keeps the same Markdown path. You can add registered tags or retain existing tags that are not registered.
 
 The desktop reads private notes through an authorized edit preview. Browser capture responses and general snapshots do not include private notes. If the revision changes, the companion rejects the save. Select **Reload** to read the on-disk version without saving. The editor keeps the fields you changed and updates the other fields from disk. Compare your changes with **On-disk values**. Select a **Use on-disk** button to discard your change to that field. Select **Save my changes** to save the remaining changes. If reload fails, the editor keeps your draft and does not enable Save.
 
 ## Move a filed bookmark in the desktop demo
 
-Select **Move…** on a filed bookmark in a managed test vault. Choose an existing destination collection. Select **Move bookmark**. The companion keeps the filename and all Markdown bytes. It rejects stale revisions and does not overwrite an existing file. If you move the bookmark to Trash after a collection move, **Restore** returns it to the new collection.
+Select **Move…** on a filed bookmark in a managed companion session. Choose an existing destination collection. Select **Move bookmark**. The companion keeps the filename and all Markdown bytes. It rejects stale revisions and does not overwrite an existing file. If you move the bookmark to Trash after a collection move, **Restore** returns it to the new collection.
 
 ## Manage collections in the desktop demo
 
-In a managed test vault, select **New collection…** to create a collection. Choose the vault root or an existing collection as its parent.
+In a managed companion session, select **New collection…** to create a collection. Choose the vault root or an existing collection as its parent.
 
 Select a collection to show **Rename…** and **Edit boundary…**. The rename dialog lists the child collections that will move with the parent. Select **Rename collection** to confirm. Each child keeps its own `README.md`, filing boundary, and bookmarks. A rename does not merge collections or change their Markdown. Restore dependent Trash records before renaming a collection. The companion refuses to overwrite an existing directory.
 
 The filing boundary is the first nonblank line in `README.md` that does not start with `#`. **Edit boundary…** changes that line only. If the collection changes while the dialog is open, close the dialog and review the latest version before trying again.
 
-## Preview a collection merge
+## Preview and apply a collection merge
 
-In a managed test vault, select the source collection. Select **Preview merge…**. Choose a destination collection. Select **Preview**.
+In a managed companion session, select the source collection. Select **Preview merge…**. Choose a destination collection. Select **Preview**.
 
 The preview separates bookmark moves from filename collisions. It shows the current and proposed value for each affected inbox hint and pending proposal. Only bookmarks directly in the source collection are candidates for a move. Child collections and other source entries are not moved. A proposal inside a child collection can still reference the source.
 
-This preview cannot apply a merge. No files change when you open or close it.
+Closing before applying writes nothing. Confirm the checkbox and select **Apply merge** to revalidate every affected file and apply the preview. Colliding moves receive hash-suffixed filenames so no existing file is overwritten. The source directory is removed only when no excluded files, child collections, dependent Trash records, or failures remain.
 
 ## Manage tags in the desktop demo
 
-In a managed test vault, select **Manage tags…**. Select a registered tag to see its aliases and usage counts. Each count includes records with an exact match for the tag name in that field. Trash and failed records are not included.
+In a managed companion session, select **Manage tags…**. Select a registered tag to see its aliases and usage counts. Each count includes records with an exact match for the tag name in that field. Trash and failed records are not included.
 
 Use **Create tag** to add a lowercase tag name and a description. Use **Add alias** to add another label for a registered tag. These actions change only `tags.yaml`. The companion rejects duplicate names and aliases. If the registry changes before you save, close the dialog and review the current tags.
 
-Select **Preview rename**, **Preview merge**, or **Preview removal** to compare the current and proposed values. The preview lists changes to `tags.yaml`, bookmark tags, pending proposals, and inbox hints. Renaming keeps the tag description and aliases. Merging shows the source name and aliases on the destination entry. The previews cannot apply changes.
+Select **Preview rename**, **Preview merge**, or **Preview removal** to compare the current and proposed values. The preview lists changes to `tags.yaml`, bookmark tags, pending proposals, and inbox hints. Renaming keeps the tag description and aliases. Merging shows the source name and aliases on the destination entry. Closing before applying writes nothing. Confirm the checkbox and select **Apply tag change** to revalidate the registry and all affected records before writing.
 
 ## Desktop write contract
 

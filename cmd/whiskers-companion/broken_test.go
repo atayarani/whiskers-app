@@ -47,11 +47,11 @@ func TestDesktopBrokenMove(t *testing.T) {
 	const host = "127.0.0.1:12345"
 	const extension = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 	desktopToken, captureToken := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
-	call := func(testMode bool, method, query, body, token, origin string, want int) string {
+	call := func(writable bool, method, query, body, token, origin string, want int) string {
 		t.Helper()
-		configured := &companionVault{Vault: v.Vault, testMode: false}
-		if testMode {
-			configured = v
+		dt := ""
+		if writable {
+			dt = desktopToken
 		}
 		r := httptest.NewRequest(method, "http://"+host+"/v1/desktop/broken"+query, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
@@ -62,7 +62,7 @@ func TestDesktopBrokenMove(t *testing.T) {
 			r.Header.Set("Origin", origin)
 		}
 		w := httptest.NewRecorder()
-		bookmarksHandler(configured, host, captureToken, extension, desktopToken)(w, r)
+		bookmarksHandler(v, host, captureToken, extension, dt)(w, r)
 		if w.Code != want {
 			t.Fatalf("%s %s: HTTP %d, want %d: %s", method, query, w.Code, want, w.Body)
 		}

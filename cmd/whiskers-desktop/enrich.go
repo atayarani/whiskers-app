@@ -27,7 +27,7 @@ type EnrichPreviewResponse struct {
 // pages without writing any vault files.
 func (v *BookmarkView) PreviewEnrich(ctx context.Context, includeFailed bool) (EnrichPreviewResponse, error) {
 	if !v.CanFileCapture() {
-		return EnrichPreviewResponse{}, errors.New("desktop enrichment requires a managed test vault")
+		return EnrichPreviewResponse{}, errors.New("desktop enrichment requires a managed companion")
 	}
 	if !v.enriching.CompareAndSwap(false, true) {
 		return EnrichPreviewResponse{}, errors.New("an enrichment preview is already running")

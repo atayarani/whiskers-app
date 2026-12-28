@@ -92,7 +92,7 @@ func TestDesktopCollectionMergePreview(t *testing.T) {
 		}
 		return w.Body.Bytes()
 	}
-	request("POST", v.Name(), source, target, management, "", http.StatusMethodNotAllowed)
+	request("DELETE", v.Name(), source, target, management, "", http.StatusMethodNotAllowed)
 	request("GET", v.Name(), source, target, capture, "", http.StatusUnauthorized)
 	request("GET", v.Name(), source, target, management, "chrome-extension://fixture", http.StatusForbidden)
 	request("GET", "wrong vault", source, target, management, "", http.StatusConflict)
@@ -136,5 +136,108 @@ func TestDesktopCollectionMergePreview(t *testing.T) {
 	}
 	if !reflect.DeepEqual(inventory(), before) {
 		t.Fatal("collection preview changed the vault")
+	}
+
+	// Test confirmed collection merge apply, stale rejection, collision safety, and child preservation.
+	postMerge := func(token, origin, payload string, want int) []byte {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, "http://"+host+"/v1/desktop/collection-merge", strings.NewReader(payload))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("Origin", origin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("POST collection-merge: HTTP %d, want %d: %s", w.Code, want, w.Body)
+		}
+		return w.Body.Bytes()
+	}
+	previewWithConfirm := func(from string) mergePreview {
+		t.Helper()
+		body := request("GET", v.Name(), from, target, management, "", http.StatusOK)
+		var mp mergePreview
+		if err := json.Unmarshal(body, &mp); err != nil || mp.Confirmation == "" {
+			t.Fatalf("missing confirmation: %s (%v)", body, err)
+		}
+		return mp
+	}
+	confirmBody := func(id string) string {
+		b, _ := json.Marshal(map[string]string{"vault": v.Name(), "confirmation": id})
+		return string(b)
+	}
+
+	// Reject unauthenticated, capture token, browser origin, unknown confirmation.
+	postMerge(capture, "", confirmBody("bogus"), http.StatusUnauthorized)
+	postMerge(management, "chrome-extension://fixture", confirmBody("bogus"), http.StatusForbidden)
+	postMerge(management, "", confirmBody("bogus"), http.StatusConflict)
+
+	// Stale preview rejected without writing when a file changes between preview and apply.
+	stale := previewWithConfirm(source)
+	if err := os.WriteFile(filepath.Join(root, "field-guides/notes.md"), []byte(files["field-guides/notes.md"]+"\nextra"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	postMerge(management, "", confirmBody(stale.Confirmation), http.StatusConflict)
+	if _, err := os.Stat(filepath.Join(root, "reference/notes.md")); !os.IsNotExist(err) {
+		t.Fatal("stale merge moved files")
+	}
+
+	// Fresh preview and confirmed apply.
+	fresh := previewWithConfirm(source)
+	var applied vault.CollectionMergeResult
+	if err := json.Unmarshal(postMerge(management, "", confirmBody(fresh.Confirmation), http.StatusOK), &applied); err != nil {
+		t.Fatal(err)
+	}
+	// Replay of consumed confirmation must fail.
+	postMerge(management, "", confirmBody(fresh.Confirmation), http.StatusConflict)
+
+	if len(applied.Moved) != 3 || len(applied.UpdatedHints) != 1 || len(applied.UpdatedProps) != 3 || applied.SourceRemoved || len(applied.Failures) != 0 {
+		t.Fatalf("unexpected merge apply result: %+v", applied)
+	}
+	// Existing colliding files/directories in reference/ must be untouched.
+	if got, _ := os.ReadFile(filepath.Join(root, "reference/atlas.md")); string(got) != files["reference/atlas.md"] {
+		t.Fatal("existing reference/atlas.md overwritten")
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "reference/directory.md/keep.txt")); string(got) != files["reference/directory.md/keep.txt"] {
+		t.Fatal("existing reference/directory.md overwritten")
+	}
+	// Excluded child collection and files remain intact.
+	if got, _ := os.ReadFile(filepath.Join(root, "field-guides/maps/README.md")); string(got) != files["field-guides/maps/README.md"] {
+		t.Fatal("child collection README changed")
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "field-guides/scratch.txt")); string(got) != files["field-guides/scratch.txt"] {
+		t.Fatal("excluded scratch.txt changed")
+	}
+	// Inbox hint and proposals rewritten while preserving private notes and proposal description.
+	if got, _ := os.ReadFile(filepath.Join(root, "_inbox/hint.md")); !strings.Contains(string(got), "imported_collection: reference") || !strings.HasSuffix(string(got), "Private fixture notes") {
+		t.Fatalf("bad rewritten inbox hint:\n%s", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, "field-guides/maps/kept.md")); !strings.Contains(string(got), "name: reference") || !strings.HasSuffix(string(got), "Private fixture notes") {
+		t.Fatalf("bad rewritten child proposal:\n%s", got)
+	}
+	// Moved colliding atlas.md also had its proposed_collection updated at its new path.
+	atlasDest := ""
+	for _, m := range applied.Moved {
+		if m.From == "field-guides/atlas.md" {
+			atlasDest = m.To
+		}
+	}
+	if atlasDest == "" || atlasDest == "reference/atlas.md" {
+		t.Fatalf("expected hash-suffixed atlas destination, got %q", atlasDest)
+	}
+	if got, _ := os.ReadFile(filepath.Join(root, atlasDest)); !strings.Contains(string(got), "name: reference") || !strings.Contains(string(got), "description: Old boundary") || !strings.HasSuffix(string(got), "Private fixture notes") {
+		t.Fatalf("bad moved atlas proposal (%s):\n%s", atlasDest, got)
+	}
+
+	// Clean leaf merge (field-guides/maps -> reference) removes the now-empty source collection.
+	leafPreview := previewWithConfirm("field-guides/maps")
+	var leafApplied vault.CollectionMergeResult
+	if err := json.Unmarshal(postMerge(management, "", confirmBody(leafPreview.Confirmation), http.StatusOK), &leafApplied); err != nil {
+		t.Fatal(err)
+	}
+	if !leafApplied.SourceRemoved || len(leafApplied.Moved) != 1 || len(leafApplied.Failures) != 0 {
+		t.Fatalf("expected clean leaf removal, got: %+v", leafApplied)
+	}
+	if _, err := os.Stat(filepath.Join(root, "field-guides/maps")); !os.IsNotExist(err) {
+		t.Fatalf("empty merged leaf collection still exists: %v", err)
 	}
 }

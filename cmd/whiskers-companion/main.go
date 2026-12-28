@@ -19,10 +19,11 @@ import (
 
 type companionVault struct {
 	*vault.Vault
-	testMode bool
 	// Serialize requests inside the process that holds the writer lock.
 	mu            sync.Mutex
 	brokenPreview *brokenPreview
+	mergePreview  *mergePreview
+	tagPreview    *tagPreview
 }
 
 func openConfiguredVault(test, live string) (*companionVault, error) {
@@ -39,7 +40,7 @@ func openConfiguredVault(test, live string) (*companionVault, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &companionVault{Vault: root, testMode: test != ""}, nil
+	return &companionVault{Vault: root}, nil
 }
 
 func main() {
@@ -170,7 +171,7 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 			vault.handleMove(w, r, desktopToken)
 			return
 		}
-		if vault.testMode && desktopToken != "" {
+		if desktopToken != "" {
 			switch r.URL.Path {
 			case "/v1/desktop/captures", "/v1/desktop/filing", "/v1/desktop/filing-options":
 				vault.handleDesktopFiling(w, r, desktopToken)

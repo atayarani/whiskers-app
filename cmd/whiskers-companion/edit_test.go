@@ -77,7 +77,8 @@ func TestDesktopBookmarkEdit(t *testing.T) {
 	}
 	originalRevision := vault.Revision([]byte(before))
 	initial := preview(name, originalRevision)
-	call(bookmarksHandler(live, host, captureToken, "", desktopToken), "GET", initial, desktopToken, "", nil, 404)
+	call(bookmarksHandler(live, host, captureToken, "", ""), "GET", initial, desktopToken, "", nil, 404)
+	call(bookmarksHandler(live, host, captureToken, "", desktopToken), "GET", initial, desktopToken, "", nil, 409)
 	call(bookmarksHandler(v, host, captureToken, "", ""), "GET", initial, desktopToken, "", nil, 404)
 	call(h, "GET", initial, captureToken, "", nil, 401)
 	call(h, "GET", initial, desktopToken, "chrome-extension://fixture", nil, 403)
