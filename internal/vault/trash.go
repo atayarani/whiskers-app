@@ -126,7 +126,14 @@ func (v *Vault) moveFile(b Bookmark, destination string, update func([]byte) ([]
 		return err
 	}
 	published := false
+	var before *fileState
 	defer func() {
+		if published {
+			v.wrote(b.Path, before)
+			if destination != b.Path {
+				v.wrote(destination, nil)
+			}
+		}
 		// A panic leaves err nil, so do not use it to decide whether the original is still needed.
 		if !published {
 			if rollback := v.Link(original, b.Path); rollback != nil {
@@ -156,6 +163,7 @@ func (v *Vault) moveFile(b Bookmark, destination string, update func([]byte) ([]
 	if Revision(raw) != b.Revision {
 		return ErrMoveConflict
 	}
+	before = &fileState{raw, info.Mode().Perm()}
 	if update == nil {
 		dir := path.Dir(destination)
 		if info, err := v.Lstat(dir); err != nil || !info.IsDir() {

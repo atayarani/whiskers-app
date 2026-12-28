@@ -34,6 +34,7 @@ type ClassificationVocab struct {
 	Tags        []TagEntry           `json:"tags"`
 	Collections []CollectionBoundary `json:"collections"`
 	DomainRules []DomainRule         `json:"domain_rules"`
+	Examples    []FiledExample       `json:"examples,omitempty"`
 }
 
 type ClassifyInput struct {
@@ -48,10 +49,13 @@ type Classification struct {
 	Tags         []string `json:"tags"`
 	NeedsReview  bool     `json:"needs_review"`
 	Confidence   float64  `json:"confidence"`
+	Strength     string   `json:"strength,omitempty"` // of an inferred placement: "strong", "fair", or "weak"
+	Evidence     string   `json:"evidence,omitempty"` // why this collection
 	Candidates   []string `json:"candidates,omitempty"`
 	UnmappedTags []string `json:"unmapped_tags,omitempty"`
 	UnmappedCol  string   `json:"unmapped_collection,omitempty"`
 	Reasons      []string `json:"reasons,omitempty"`
+	ReviewNeeds  []string `json:"review_reasons,omitempty"` // why a filing would be marked needs_review
 }
 
 func (v *Vault) readDomainRules() ([]DomainRule, error) {
@@ -126,6 +130,46 @@ func pathMatchesPrefix(urlPath, prefix string) bool {
 		return strings.HasPrefix(urlPath, prefix)
 	}
 	return urlPath == prefix || strings.HasPrefix(urlPath, prefix+"/")
+}
+
+// suggestByExample prefers what similar bookmarks show over the general collection for a site. It
+// also lists other collections that the user can choose. A role in a profile replaces a suggestion
+// only when that collection's own boundary excludes the role. Otherwise it is only listed, because in
+// a replay of a real library a role rarely matched where the user had filed the account.
+func suggestByExample(meta PageMetadata, host string, vocab ClassificationVocab, allowed map[string]bool) (collectionSuggestion, []string, bool) {
+	description := meta.Description
+	if meta.DescSource == "fallback" {
+		description = ""
+	}
+	var others []string
+	suggestion, ok := similarCollection(meta.Title, description, host, vocab.Examples, allowed)
+	general, hasGeneral := siteCollection(host, vocab.Examples, allowed)
+	if !ok {
+		suggestion, ok = general, hasGeneral
+	}
+	if meta.Kind == "profile" {
+		if role, found := roleCollection(description, vocab.Collections, allowed); found && role.collection != suggestion.collection {
+			if ok && excludesRole(suggestion.collection, role, vocab.Collections) {
+				others = append(others, suggestion.collection)
+				role.runnersUp, role.strength = suggestion.runnersUp, "fair"
+				suggestion = role
+			} else {
+				others = append(others, role.collection)
+				suggestion.note = role.reason
+			}
+		}
+	}
+	others = append(others, suggestion.runnersUp...)
+	if hasGeneral {
+		others = append(others, general.collection)
+	}
+	var alternatives []string
+	for _, name := range others {
+		if name != suggestion.collection && !slices.Contains(alternatives, name) {
+			alternatives = append(alternatives, name)
+		}
+	}
+	return suggestion, alternatives[:min(len(alternatives), 3)], ok
 }
 
 // ClassifyCapture deterministically selects registered tags and an existing collection.
@@ -225,6 +269,16 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 	titleTokens := tokenizeText(strings.Join([]string{input.Meta.Title, input.Meta.OG.Title, strings.Join(input.Meta.Keywords, " ")}, " "))
 	descTokens := tokenizeText(input.Meta.Description)
 	siteTokens := tokenizeText(input.Meta.OG.SiteName + " " + urlPath)
+	if input.Meta.Kind != "" {
+		// A bio or caption lists interests, not what the account or post is filed for. Take tags and
+		// boundary words only from the site and, for a profile, its name.
+		site, _, _ := strings.Cut(host, ".")
+		identity := site
+		if input.Meta.Kind == "profile" {
+			identity += " " + input.Meta.Title
+		}
+		titleTokens, descTokens = tokenizeText(identity), nil
+	}
 	for _, entry := range tagPhrases {
 		if slices.Contains(result.Tags, entry.canonical) {
 			continue
@@ -268,29 +322,57 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 		result.Action = "file"
 		result.Collection = domainCollection
 		result.Confidence = 0.95
-		result.Reasons = append(result.Reasons, "matched domain rule for "+host)
+		result.Evidence = "matched domain rule for " + host
+		result.Reasons = append(result.Reasons, result.Evidence)
 	} else if matched, ok := matchExistingCollection(input.ImportedCollection, vocab.Collections); ok {
 		result.Action = "file"
 		result.Collection = matched
 		result.Confidence = 0.85
-		result.Reasons = append(result.Reasons, "matched imported collection "+matched)
+		result.Evidence = "matched imported collection " + matched
+		result.Reasons = append(result.Reasons, result.Evidence)
 	} else {
 		if input.ImportedCollection != "" {
 			result.UnmappedCol = input.ImportedCollection
 			result.Reasons = append(result.Reasons, "imported collection not found: "+input.ImportedCollection)
 		}
-		col, conf, candidates, reason := scoreCollections(result.Tags, vocab.Collections, titleTokens, descTokens, siteTokens)
-		if col == "" {
-			result.Action = "defer"
-			result.NeedsReview = true
-			result.Candidates = candidates
-			result.Reasons = append(result.Reasons, reason)
-			return result
+		suggestion, alternatives, ok := suggestByExample(input.Meta, host, vocab, collectionSet)
+		if !ok {
+			col, candidates, reason := scoreCollections(result.Tags, vocab.Collections, titleTokens, descTokens, siteTokens)
+			if col == "" {
+				result.Action = "defer"
+				result.NeedsReview = true
+				result.Candidates = candidates
+				result.Reasons = append(result.Reasons, reason)
+				return result
+			}
+			// With a real library to learn from, shared words alone were right one time in three.
+			if len(vocab.Examples) >= wordsOnlyLimit {
+				result.Action = "defer"
+				result.NeedsReview = true
+				result.Candidates = []string{col}
+				for _, name := range alternatives {
+					if name != col {
+						result.Candidates = append(result.Candidates, name)
+					}
+				}
+				result.Reasons = append(result.Reasons, reason+"; too little evidence, left for human review")
+				return result
+			}
+			suggestion = collectionSuggestion{collection: col, strength: "weak", reason: reason}
 		}
 		result.Action = "file"
-		result.Collection = col
-		result.Confidence = conf
-		result.Reasons = append(result.Reasons, reason)
+		result.Collection = suggestion.collection
+		result.Strength = suggestion.strength
+		result.Confidence = inferredConfidence[suggestion.strength]
+		result.Evidence = suggestion.reason
+		result.Reasons = append(result.Reasons, suggestion.reason)
+		if suggestion.note != "" {
+			result.Reasons = append(result.Reasons, suggestion.note)
+		}
+		result.Candidates = alternatives
+		// Only a rule or an imported folder can place a bookmark without review.
+		result.NeedsReview = true
+		result.ReviewNeeds = append(result.ReviewNeeds, "the collection is a suggestion")
 	}
 
 	// 5. Lower confidence and require review for sparse, blocked, or partially unmapped captures.
@@ -299,14 +381,17 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 		result.Confidence = min(result.Confidence, 0.2)
 		result.NeedsReview = true
 		result.Reasons = append(result.Reasons, "blocked page metadata; fallback used")
+		result.ReviewNeeds = append(result.ReviewNeeds, "the site blocked the page")
 	case "sparse":
 		result.Confidence = min(result.Confidence, 0.3)
 		result.NeedsReview = true
 		result.Reasons = append(result.Reasons, "sparse page metadata")
+		result.ReviewNeeds = append(result.ReviewNeeds, "the page gave little information")
 	}
 	if result.UnmappedCol != "" || unmappedHint {
 		result.Confidence = min(result.Confidence, 0.35)
 		result.NeedsReview = true
+		result.ReviewNeeds = append(result.ReviewNeeds, "an imported tag or folder is not in your vault")
 	}
 	if result.Confidence < 0.4 {
 		result.NeedsReview = true
@@ -406,7 +491,7 @@ func matchExistingCollection(hint string, collections []CollectionBoundary) (str
 
 func isUnsortedHint(hint string) bool { return strings.EqualFold(strings.TrimSpace(hint), "unsorted") }
 
-func scoreCollections(matchedTags []string, collections []CollectionBoundary, titleTokens, descTokens, siteTokens []string) (collection string, confidence float64, candidates []string, reason string) {
+func scoreCollections(matchedTags []string, collections []CollectionBoundary, titleTokens, descTokens, siteTokens []string) (collection string, candidates []string, reason string) {
 	docWeights := map[string]int{}
 	addDoc := func(tokens []string, weight int) {
 		for _, tok := range tokens {
@@ -421,7 +506,7 @@ func scoreCollections(matchedTags []string, collections []CollectionBoundary, ti
 	addDoc(siteTokens, 1)
 
 	if len(docWeights) == 0 {
-		return "", 0, nil, "insufficient text to match a collection boundary"
+		return "", nil, "insufficient text to match a collection boundary"
 	}
 
 	type scored struct {
@@ -477,7 +562,7 @@ func scoreCollections(matchedTags []string, collections []CollectionBoundary, ti
 		}
 	}
 	if len(scores) == 0 {
-		return "", 0, nil, "no collection boundary matched; left for human review"
+		return "", nil, "no collection boundary matched; left for human review"
 	}
 	slices.SortFunc(scores, func(a, b scored) int {
 		if a.score != b.score {
@@ -492,7 +577,7 @@ func scoreCollections(matchedTags []string, collections []CollectionBoundary, ti
 		secondScore = scores[1].score
 	}
 	if best.score < 2 {
-		return "", 0, []string{best.name}, "weak ambiguous collection fit; left for human review"
+		return "", []string{best.name}, "weak ambiguous collection fit; left for human review"
 	}
 	// Tied or close runner-up -> leave ambiguous capture in inbox for human review.
 	if secondScore > 0 && best.score*2 < secondScore*3 {
@@ -501,11 +586,11 @@ func scoreCollections(matchedTags []string, collections []CollectionBoundary, ti
 				candidates = append(candidates, s.name)
 			}
 		}
-		return "", 0, candidates, "ambiguous collection fit; left for human review"
+		return "", candidates, "ambiguous collection fit; left for human review"
 	}
 	// Shared words suggest a collection but do not prove it. Measured against a real library, the best
-	// match was right only about half the time, so this always needs review.
-	return best.name, 0.35, nil, "suggested by words shared with the boundary of " + best.name
+	// match was right only about half the time.
+	return best.name, nil, "suggested by words shared with the boundary of " + best.name
 }
 
 func splitBoundaryExclusions(boundary string) (include, exclude string) {

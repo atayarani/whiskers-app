@@ -84,6 +84,7 @@ type EnrichApply struct {
 	NeedsReview      bool     `json:"needs_review,omitempty"`
 	Confidence       *float64 `json:"confidence,omitempty"`
 	FailureReason    string   `json:"failure_reason,omitempty"`
+	URL              string   `json:"url,omitempty"` // set only when the user chooses to save another address
 }
 
 type EnrichApplyResult struct {
@@ -243,7 +244,7 @@ func (v *Vault) EnrichQueue(includeFailed bool) (EnrichQueue, error) {
 		Vault:            v.Name(),
 		Items:            []EnrichQueueItem{},
 		SkippedPaths:     []string{},
-		Vocab:            ClassificationVocab{Tags: tags, Collections: boundaries, DomainRules: domainRules},
+		Vocab:            ClassificationVocab{Tags: tags, Collections: boundaries, DomainRules: domainRules, Examples: filedExamples(data)},
 		RegistryRevision: Revision(registryRaw),
 	}
 
@@ -432,6 +433,16 @@ func PlanToApply(plan EnrichPlanItem, registryRevision string) (EnrichApply, boo
 	default:
 		return EnrichApply{}, false
 	}
+}
+
+// PlanDraft is PlanToApply for a review screen. A deferred capture also gets a filing draft, without a
+// collection, so that the user can place it. A second capture of a queued URL gets none.
+func PlanDraft(plan EnrichPlanItem, registryRevision string) (EnrichApply, bool) {
+	if plan.Action == "defer" && plan.Meta.Outcome != "duplicate" {
+		plan.Action = "file"
+		plan.Classification.Collection = ""
+	}
+	return PlanToApply(plan, registryRevision)
 }
 
 // Enrich reads queued captures, extracts metadata, classifies deterministically,
@@ -744,7 +755,14 @@ func (v *Vault) fileEnrichedCapture(data Snapshot, req EnrichApply, fm captureFr
 	if _, err := v.collectionReadme(data, req.Collection); err != nil {
 		return EnrichApplyResult{}, ErrFilingOptions
 	}
-	if v.findVerifiedFiledURL(data, fm.URL) != "" {
+	savedURL := fm.URL
+	if req.URL != "" {
+		if !validCaptureURL(req.URL) {
+			return EnrichApplyResult{}, ErrInvalidCaptureURL
+		}
+		savedURL = req.URL
+	}
+	if v.findVerifiedFiledURL(data, savedURL) != "" {
 		return EnrichApplyResult{}, ErrDuplicateURL
 	}
 	registryRaw, _, _, registry, err := v.readTagRegistry()
@@ -783,7 +801,7 @@ func (v *Vault) fileEnrichedCapture(data Snapshot, req EnrichApply, fm captureFr
 		return EnrichApplyResult{}, ErrEnrichInput
 	}
 
-	destination, err := v.chooseFiledPath(req.Collection, title, fm.URL)
+	destination, err := v.chooseFiledPath(req.Collection, title, savedURL)
 	if err != nil {
 		return EnrichApplyResult{}, err
 	}
@@ -811,7 +829,11 @@ func (v *Vault) fileEnrichedCapture(data Snapshot, req EnrichApply, fm captureFr
 	tags = existing
 
 	now := time.Now().Format(time.RFC3339)
-	fields := enrichedFields{title, desc, tags, proposed, keepCollection, ogImage, author, published, now, req.NeedsReview, req.Confidence}
+	fields := enrichedFields{title: title, desc: desc, tags: tags, proposedTags: proposed, keepImportedCollection: keepCollection,
+		ogImage: ogImage, author: author, published: published, enrichedAt: now, needsReview: req.NeedsReview, confidence: req.Confidence}
+	if savedURL != fm.URL {
+		fields.url, fields.capturedURL = savedURL, fm.URL
+	}
 	err = v.moveFile(Bookmark{Path: req.Path, Revision: req.Revision}, destination, func(current []byte) ([]byte, error) {
 		if _, err := v.collectionReadme(data, req.Collection); err != nil {
 			return nil, ErrFilingOptions
@@ -871,6 +893,7 @@ type enrichedFields struct {
 	ogImage, author, published, enrichedAt string
 	needsReview                            bool
 	confidence                             *float64
+	url, capturedURL                       string // both empty unless the user replaced the saved URL
 }
 
 func buildEnrichedRecord(raw []byte, f enrichedFields) ([]byte, error) {
@@ -914,7 +937,16 @@ func buildEnrichedRecord(raw []byte, f enrichedFields) ([]byte, error) {
 		}
 	}
 
-	// Never touch the saved url field. Preserve unknown metadata, comments, and web_search.
+	// Keep the saved url unless the user chose another one. Preserve unknown metadata, comments, and
+	// web_search.
+	if f.url != "" {
+		if err := set("url", f.url); err != nil {
+			return nil, err
+		}
+		if err := set("captured_url", f.capturedURL); err != nil {
+			return nil, err
+		}
+	}
 	if err := set("title", f.title); err != nil {
 		return nil, err
 	}

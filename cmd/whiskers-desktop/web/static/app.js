@@ -5,6 +5,7 @@ import { initRaindropPreview } from "./raindrop.mjs";
 import { initHealthCorrections } from "./health.mjs";
 import { initReviewQueue } from "./review.mjs";
 import { initEnrich } from "./enrich.mjs";
+import { initHistory } from "./history.mjs";
 
 /* bm web ui — vanilla JS. No framework, no build step.
  * Single IIFE; module-scope `state` holds everything. */
@@ -175,6 +176,7 @@ import { initEnrich } from "./enrich.mjs";
           }
         }
         await refreshSettings(els.chooseVault.hidden ? "Status: Connected." : "Status: Snapshot loaded.");
+        await refreshHistory();
       }
     } catch (e) {
       els.list.innerHTML = `<div class="empty">error loading data: ${escapeHTML(e.message)}</div>`;
@@ -404,7 +406,7 @@ import { initEnrich } from "./enrich.mjs";
   <div class="bm-thumb no-host" aria-hidden="true">${escapeHTML((b.host?.[0] || "·").toUpperCase())}</div>
   <div class="bm-body">
     <div class="bm-title">${escapeHTML(displayTitle)}</div>
-    <div class="bm-url">${url}</div>
+    <div class="bm-url">${url}${/^https?:/i.test(b.url) ? ` <button class="bookmark-action" type="button" data-open="${url}" aria-label="Open: ${escapeHTML(displayTitle)}">Open</button>` : ""}</div>
     ${b.blurb ? `<div class="bm-blurb">${escapeHTML(b.blurb)}</div>` : ""}
     <div class="bm-meta">
       <span class="coll" data-coll="${escapeHTML(b.collection)}">${renderCollChip(b.collection)}/</span>
@@ -564,6 +566,7 @@ import { initEnrich } from "./enrich.mjs";
   initHealthCorrections(() => state.canFileCapture, loadData);
   initReviewQueue(loadData);
   initEnrich(loadData);
+  const refreshHistory = initHistory(loadData);
 
   els.sortToggle.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-sort]");
@@ -750,8 +753,33 @@ import { initEnrich } from "./enrich.mjs";
     return "Bookmark saved to the inbox.";
   });
 
+  // "Open" buttons appear in the list and in dialogs.
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-open]");
+    if (!button) return;
+    try {
+      await Call.ByName("main.BookmarkView.OpenLink", button.dataset.open);
+    } catch (error) {
+      report(error.message);
+    }
+  });
+
   const filingDialog = $("filing-dialog");
   let filing;
+  let filingTags = [];
+  const chosenTags = new Set();
+  function renderFilingTags() {
+    const filter = $("filing-tag-filter").value.trim().toLowerCase();
+    const shown = filingTags.filter(name => chosenTags.has(name) || name.toLowerCase().includes(filter));
+    $("filing-tags").replaceChildren(...shown.map(name => new Option(name, name, false, chosenTags.has(name))));
+  }
+  $("filing-tag-filter").addEventListener("input", renderFilingTags);
+  $("filing-tags").addEventListener("change", () => {
+    for (const option of $("filing-tags").options) {
+      if (option.selected) chosenTags.add(option.value);
+      else chosenTags.delete(option.value);
+    }
+  });
   els.list.addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-file]");
     if (!button || !state.canFileCapture || state.moving) return;
@@ -769,9 +797,25 @@ import { initEnrich } from "./enrich.mjs";
       $("filing-heading").textContent = moving ? "Move bookmark" : "File inbox bookmark";
       $("filing-submit").textContent = moving ? "Move bookmark" : "File bookmark";
       $("filing-bookmark").textContent = moving ? `${bookmark.title || bookmark.url} (${bookmark.collection})` : bookmark.title || bookmark.url;
-      $("filing-collection").replaceChildren(new Option("Choose a collection", ""), ...options.collections.map(name => new Option(name, name)));
-      for (const id of ["filing-tags-label", "filing-tags", "filing-tags-hint"]) $(id).hidden = moving;
-      $("filing-tags").replaceChildren(...options.tags.map(name => new Option(name, name)));
+      // Suggestions are optional. Filing works without them.
+      const suggestion = moving ? null : await Call.ByName("main.BookmarkView.SuggestFiling", bookmark.path).catch(() => null);
+      const suggested = (suggestion?.collections ?? []).filter(name => options.collections.includes(name));
+      const group = (label, names) => {
+        const node = document.createElement("optgroup");
+        node.label = label;
+        node.append(...names.map(name => new Option(name, name)));
+        return node;
+      };
+      $("filing-collection").replaceChildren(new Option("Choose a collection", ""),
+        ...(suggested.length ? [group("Suggested", suggested)] : []),
+        group("All collections", options.collections.filter(name => !suggested.includes(name))));
+      $("filing-suggestion").textContent = suggestion?.reason ? `Suggested ${suggested[0]}: ${suggestion.reason}.` : "";
+      for (const id of ["filing-tags-label", "filing-tag-filter", "filing-tags", "filing-tags-hint"]) $(id).hidden = moving;
+      filingTags = options.tags;
+      chosenTags.clear();
+      for (const name of suggestion?.tags ?? []) if (filingTags.includes(name)) chosenTags.add(name);
+      $("filing-tag-filter").value = "";
+      renderFilingTags();
       $("filing-status").textContent = "";
       filingDialog.showModal();
     } catch (error) {
@@ -787,7 +831,7 @@ import { initEnrich } from "./enrich.mjs";
       await Call.ByName("main.BookmarkView.MoveToCollection", filing.path, filing.revision, collection);
       return `Moved bookmark to ${collection}.`;
     }
-    const tags = Array.from($("filing-tags").selectedOptions, option => option.value);
+    const tags = [...chosenTags];
     const result = await Call.ByName("main.BookmarkView.FileCapture", filing.path, filing.revision, collection, tags);
     return `Filed ${result.path}.`;
   });

@@ -189,6 +189,7 @@ export function initRaindropPreview(canMap, reloadBookmarks) {
     failures.replaceChildren();
     failures.hidden = true;
     let complete = false;
+    const undoID = crypto.randomUUID(); // one undo reverses this whole attempt
     const showFailure = message => {
       const li = document.createElement("li");
       li.textContent = message;
@@ -204,7 +205,7 @@ export function initRaindropPreview(canMap, reloadBookmarks) {
       showProgress(0);
       for (let start = 0; start < items.length; start += 32) {
         const batch = items.slice(start, start + 32);
-        const result = await call("QueueRaindropBatch", { [kind]: batch });
+        const result = await call("QueueRaindropBatch", { [kind]: batch }, undoID);
         if (!Array.isArray(result) || result.length !== batch.length || result.some(item => !Object.hasOwn(counts, item.status))) {
           throw new Error("The companion did not confirm the batch.");
         }

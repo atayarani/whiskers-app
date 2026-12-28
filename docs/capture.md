@@ -197,25 +197,24 @@ A duplicate capture does not add a record. Filing does not add vocabulary. It pr
 
 ## Edit your own vault from the installed app
 
-Back up the vault first. The app and the companion read the same private token file.
+You need a vault-bound app from `scripts/package-desktop.sh --live` and a companion LaunchAgent for the same vault. Back up the vault first.
 
-1. Create a new token. Do not reuse the capture token.
-
-   ```sh
-   (umask 077; openssl rand -hex 32 > "$HOME/.local/state/whiskers/desktop-token")
-   ```
-
-2. Add `-desktop-token-file` and the absolute path of that file to the companion arguments. For the LaunchAgent, add both values to `ProgramArguments`, and then load the service again.
-3. Move the prior app out of `~/Applications`, and then package the app with the same file.
+1. Close the app.
+2. Turn on editing. Give the path of your LaunchAgent.
 
    ```sh
-   sh scripts/package-desktop.sh --live "$HOME/Whiskers Vault" \
-     --desktop-token-file "$HOME/.local/state/whiskers/desktop-token"
+   sh scripts/desktop-editing.sh on "$HOME/Library/LaunchAgents/local.whiskers-companion.plist"
    ```
 
-4. Open the app. **Settings** shows **Go companion (managed)**.
+3. Open the app. **Settings** shows **Go companion (managed)**.
 
-To turn off editing, remove the companion option, delete the token file, and load the service again. The app then opens read-only.
+The script creates a private desktop token next to the capture token, adds it to the LaunchAgent, names the token file in the app, and reloads the service. It does not rebuild the app. If the companion does not start, the script restores the prior setup. It keeps the LaunchAgent from before the first change as `<plist>.before-editing`. To turn off editing, run it with `off`. The token file stays, but the companion no longer accepts it.
+
+## Undo a change
+
+The sidebar shows **Undo** with the latest change, such as an edit, a move, a bulk tag change, or one enrichment run. Select it, and then select **Confirm**. Undo restores the previous text of every file that the change touched. It does nothing if one of those files has changed since. The companion keeps the last 20 changes in memory, so a restart clears them. Chrome captures are not included.
+
+If the vault is a Git repository, the sidebar also shows the number of uncommitted files and unpushed commits. Whiskers never fetches, commits, or pushes. The portable DMG app does not show this, because Git can run programs that a repository names.
 
 ## Edit a filed bookmark in the desktop demo
 

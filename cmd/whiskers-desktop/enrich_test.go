@@ -78,7 +78,7 @@ func TestBookmarkViewEnrich(t *testing.T) {
 	if _, err := readOnlyView.PreviewEnrich(t.Context(), false); err == nil {
 		t.Fatal("expected read-only PreviewEnrich refusal")
 	}
-	if _, err := readOnlyView.ApplyEnrichment(t.Context(), vault.EnrichApply{}); err == nil {
+	if _, err := readOnlyView.ApplyEnrichment(t.Context(), vault.EnrichApply{}, ""); err == nil {
 		t.Fatal("expected read-only ApplyEnrichment refusal")
 	}
 
@@ -113,7 +113,7 @@ func TestBookmarkViewEnrich(t *testing.T) {
 		t.Fatalf("PreviewEnrich(includeFailed=true) failed: %+v (%v)", previewWithFailed, err)
 	}
 
-	raw, err := view.ApplyEnrichment(t.Context(), *preview.Items[0].Apply)
+	raw, err := view.ApplyEnrichment(t.Context(), *preview.Items[0].Apply, "batch-1")
 	if err != nil || postCalls != 1 || !strings.Contains(string(raw), `"guides/extracted-page.md"`) {
 		t.Fatalf("ApplyEnrichment failed: %s (%v, postCalls=%d)", raw, err, postCalls)
 	}

@@ -21,6 +21,8 @@ type EnrichPreviewResponse struct {
 	RegistryRevision string              `json:"registry_revision"`
 	Items            []EnrichPreviewItem `json:"items"`
 	SkippedPaths     []string            `json:"skipped_paths"`
+	Collections      []string            `json:"collections"`
+	Tags             []string            `json:"tags"`
 }
 
 // PreviewEnrich fetches the enrichment queue from the companion and extracts/classifies
@@ -57,12 +59,22 @@ func (v *BookmarkView) PreviewEnrich(ctx context.Context, includeFailed bool) (E
 	items := make([]EnrichPreviewItem, len(plans))
 	for i, plan := range plans {
 		item := EnrichPreviewItem{EnrichPlanItem: plan}
-		if req, ok := vault.PlanToApply(plan, queue.RegistryRevision); ok {
+		if req, ok := vault.PlanDraft(plan, queue.RegistryRevision); ok {
 			item.Apply = &req
 		}
 		items[i] = item
 	}
+	collections := make([]string, len(queue.Vocab.Collections))
+	for i, c := range queue.Vocab.Collections {
+		collections[i] = c.Name
+	}
+	tags := make([]string, len(queue.Vocab.Tags))
+	for i, tag := range queue.Vocab.Tags {
+		tags[i] = tag.Name
+	}
 	return EnrichPreviewResponse{
+		Collections:      collections,
+		Tags:             tags,
 		Vault:            queue.Vault,
 		RegistryRevision: queue.RegistryRevision,
 		Items:            items,
@@ -70,9 +82,10 @@ func (v *BookmarkView) PreviewEnrich(ctx context.Context, includeFailed bool) (E
 	}, nil
 }
 
-// ApplyEnrichment sends one validated enrichment decision to the companion.
-func (v *BookmarkView) ApplyEnrichment(ctx context.Context, apply vault.EnrichApply) (json.RawMessage, error) {
-	return v.desktopRequest(ctx, http.MethodPost, "enrich", map[string]any{
+// ApplyEnrichment sends one validated enrichment decision to the companion. Calls with the same
+// batch are undone together.
+func (v *BookmarkView) ApplyEnrichment(ctx context.Context, apply vault.EnrichApply, batch string) (json.RawMessage, error) {
+	return v.sendDesktop(ctx, v.client, http.MethodPost, "enrich", map[string]any{
 		"vault": v.vault, "apply": apply,
-	})
+	}, batch)
 }

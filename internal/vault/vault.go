@@ -28,6 +28,7 @@ var errMalformedBookmark = errors.New("malformed bookmark")
 // Vault is an open Markdown vault rooted at a checked directory.
 type Vault struct {
 	*os.Root
+	journal *Change // the writes of the request that is being recorded
 }
 
 // OpenTest requires the test fixture marker.

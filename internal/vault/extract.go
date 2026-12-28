@@ -58,6 +58,8 @@ type PageMetadata struct {
 	TitleSource   string    `json:"title_source"`
 	Description   string    `json:"description,omitempty"`
 	DescSource    string    `json:"description_source,omitempty"`
+	Kind          string    `json:"kind,omitempty"`        // "profile", "post", or "reel" when the site has these
+	ProfileURL    string    `json:"profile_url,omitempty"` // hint only; the saved URL is never replaced
 }
 
 type ExtractTarget struct {
@@ -125,6 +127,14 @@ func fetchErrorText(err error) string {
 }
 
 func fetchPageMetadata(ctx context.Context, client *http.Client, savedURL, captureTitle string) (PageMetadata, error) {
+	meta, err := fetchRawMetadata(ctx, client, savedURL, captureTitle)
+	if err == nil {
+		cleanMetadata(&meta)
+	}
+	return meta, err
+}
+
+func fetchRawMetadata(ctx context.Context, client *http.Client, savedURL, captureTitle string) (PageMetadata, error) {
 	if err := ctx.Err(); err != nil {
 		return PageMetadata{}, err
 	}
@@ -206,7 +216,7 @@ func fetchPageMetadata(ctx context.Context, client *http.Client, savedURL, captu
 
 	mediaType, _, _ := mime.ParseMediaType(contentType)
 	if mediaType != "" && mediaType != "text/html" && mediaType != "application/xhtml+xml" {
-		meta := ParsePageMetadata(savedURL, finalURL, contentType, captureTitle, nil, false)
+		meta := parsePageMetadata(savedURL, finalURL, contentType, captureTitle, nil, false)
 		meta.FetchStatus = code
 		return meta, nil
 	}
@@ -228,7 +238,7 @@ func fetchPageMetadata(ctx context.Context, client *http.Client, savedURL, captu
 		raw = raw[:maxExtractBodyBytes]
 	}
 
-	meta := ParsePageMetadata(savedURL, finalURL, contentType, captureTitle, raw, truncated)
+	meta := parsePageMetadata(savedURL, finalURL, contentType, captureTitle, raw, truncated)
 	meta.FetchStatus = code
 	if code == http.StatusAccepted && meta.PageTitle == "" && meta.OG.Title == "" && meta.Description == "" {
 		if cleanCapture != "" {
@@ -250,6 +260,12 @@ func fetchPageMetadata(ctx context.Context, client *http.Client, savedURL, captu
 // ParsePageMetadata extracts HTML, Open Graph, JSON-LD, and canonical URL metadata without network I/O.
 // The original saved URL is always preserved in PageMetadata.URL.
 func ParsePageMetadata(savedURL, finalURL, contentType, captureTitle string, body []byte, truncated bool) PageMetadata {
+	meta := parsePageMetadata(savedURL, finalURL, contentType, captureTitle, body, truncated)
+	cleanMetadata(&meta)
+	return meta
+}
+
+func parsePageMetadata(savedURL, finalURL, contentType, captureTitle string, body []byte, truncated bool) PageMetadata {
 	meta := PageMetadata{
 		URL:           savedURL,
 		FinalURL:      finalURL,

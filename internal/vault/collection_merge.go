@@ -290,6 +290,8 @@ func (v *Vault) removeMergedSource(from, readmeRev string) error {
 	if err := v.Remove(readme); err != nil {
 		return err
 	}
+	// Deferred, so that it sees a README that is put back.
+	defer v.wrote(readme, &fileState{raw, info.Mode().Perm()})
 	if err := v.Remove(from); err != nil {
 		file, restoreErr := v.OpenFile(readme, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
 		if restoreErr == nil {

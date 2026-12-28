@@ -5,7 +5,7 @@ export function initReviewQueue(loadData) {
   const $ = id => document.getElementById(id);
   const dialog = $("review-dialog"), form = $("review-form"), fields = $("review-fields");
   const status = $("review-status"), details = $("review-details"), tags = $("review-tags");
-  const placement = $("review-placement"), confirm = $("review-confirm");
+  const placement = $("review-placement");
   let queue, item, busy = false;
   let skipped = new Set();
 
@@ -23,7 +23,6 @@ export function initReviewQueue(loadData) {
     tags.replaceChildren(Object.assign(document.createElement("legend"), {textContent: "Approve proposed tags"}));
     $("review-unknown").textContent = "";
     placement.replaceChildren();
-    confirm.checked = false;
     fields.disabled = busy || !item;
     if (!item) {
       status.textContent = skipped.size ? "No more items in this session. Skipped items remain in the queue." : "The review queue is empty.";
@@ -34,6 +33,9 @@ export function initReviewQueue(loadData) {
     status.textContent = `Review ${bookmark.path}.` + (queue.skipped_paths?.length ? ` Could not review: ${queue.skipped_paths.join(", ")}.` : "");
     line("Title", bookmark.title);
     line("URL", bookmark.url);
+    const open = Object.assign(document.createElement("button"), {type: "button", textContent: "Open page"});
+    open.dataset.open = bookmark.url;
+    details.append(open);
     line("Description", bookmark.blurb);
     line("Current tags", (bookmark.tags || []).join(", "));
     line("Current collection", bookmark.collection);
@@ -97,7 +99,7 @@ export function initReviewQueue(loadData) {
     if (busy || !item) return;
     let args;
     try {
-      args = reviewDecision(item, Object.keys(queue.tags), queue.collections, event.submitter?.value, Array.from(tags.querySelectorAll("input:checked"), input => input.value), placement.value, confirm.checked);
+      args = reviewDecision(item, Object.keys(queue.tags), queue.collections, event.submitter?.value, Array.from(tags.querySelectorAll("input:checked"), input => input.value), placement.value);
       if (args[2].action === "accept-tags") args[2].registry_revision = queue.registry_revision;
     } catch (error) { status.textContent = error.message; return; }
     busy = true;

@@ -198,13 +198,23 @@ Choose a review action and confirm it before you apply it. You can accept select
 
 Create a proposed tag with **Manage tags** before you accept it. Create a new collection separately before you select it. These actions require separate approval. The review queue does not create vocabulary. It rejects stale bookmark revisions and destination collisions.
 
+## Everyday controls
+
+Select **Open** to view a saved page in your browser. When you file an inbox bookmark, Whiskers suggests a collection from your filed bookmarks. In a managed companion session, **Undo** reverses the latest change. If the vault is a Git repository, the sidebar shows uncommitted files and unpushed commits. See [undo](docs/capture.md#undo-a-change) and [editing your own vault](docs/capture.md#edit-your-own-vault-from-the-installed-app).
+
 ## Enrich inbox bookmarks
 
 In a managed companion session, open **Enrich inbox…** to preview deterministic metadata extraction and classification without an AI model or third-party search. Select **Extract and preview** to fetch queued `_inbox/` pages under the same public-address network rules as **Check links**. Preview does not write files.
 
-Whiskers extracts `<title>`, `<meta name="description">`, Open Graph fields, JSON-LD author and publication metadata, and `<link rel="canonical">` hints. It keeps the saved URL unchanged and falls back to the capture title when a page is sparse or blocked. It applies registered tag aliases from `tags.yaml`, optional exact-host rules from `domain_rules.yaml`, and existing collection boundaries. Only a domain rule or an exact imported collection path files a complete page without review. A collection suggested by shared words is marked `needs_review: true`, and so are sparse and blocked pages. Captures without a clear suggestion remain in `_inbox/`. Imported tags that are not registered become proposed tags for the review queue. Enrichment never creates tags or collections.
+Whiskers extracts `<title>`, `<meta name="description">`, Open Graph fields, JSON-LD author and publication metadata, and `<link rel="canonical">` hints. It keeps the saved URL unchanged and falls back to the capture title when a page is sparse or blocked. It removes platform text from titles and descriptions, such as follower counts, site names, and email addresses. It marks Instagram profiles, posts, and reels, and shows the creator profile of a post without changing the saved URL.
 
-Select **Apply enrichment** to file matched captures, move redundant `_inbox/` duplicates reversibly to `_trash/`, and route unreachable captures to `_failed/fetch/` with appended failure timestamps. Enable **Include failed captures** before previewing to explicitly retry `_failed/fetch/` records. Filing and failure updates preserve `web_search` consent frontmatter, unknown frontmatter, and private notes below `<!-- /llm-managed -->`.
+To classify a page, Whiskers applies registered tag aliases from `tags.yaml` and optional exact-host rules from `domain_rules.yaml`. It then learns from your filed bookmarks: the most similar ones, and the collection that already holds most of a site's bookmarks. The preview says why it suggests a collection, how strong the evidence is, and which other collections are possible. A bio or caption does not add tags, because it lists interests.
+
+Only a domain rule or an exact imported collection path files a complete page without review. Every other suggestion is marked `needs_review: true`, and so are sparse and blocked pages. Captures without a clear suggestion remain in `_inbox/`. In a library with fewer than 50 reviewed filings, words shared with a collection boundary can also suggest a collection. Imported tags that are not registered become proposed tags for the review queue. Enrichment never creates tags or collections.
+
+Before you apply, you can change the title, description, tags, and collection of each capture. You can also place a capture that has no suggestion. Clear **Apply** to leave a capture unchanged. A placement stays flagged for review until you select **I checked this placement**, which choosing a collection selects for you. For a post, you can save the creator profile instead. Whiskers then keeps the post address in `captured_url`. Unfinished choices stay on your computer, also after a restart. Whiskers drops them if the capture changes.
+
+Select **Apply selected** to file those captures, move redundant `_inbox/` duplicates reversibly to `_trash/`, and route unreachable captures to `_failed/fetch/` with appended failure timestamps. Enable **Include failed captures** before previewing to explicitly retry `_failed/fetch/` records. Filing and failure updates preserve `web_search` consent frontmatter, unknown frontmatter, and private notes below `<!-- /llm-managed -->`.
 
 ## Import a Ghostty theme
 

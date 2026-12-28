@@ -1,5 +1,4 @@
-export function reviewDecision(item, knownTags, collections, action, selectedTags, collection, confirmed) {
-  if (!confirmed) throw new Error("Confirm the selected action.");
+export function reviewDecision(item, knownTags, collections, action, selectedTags, collection) {
   const proposed = new Set(item.proposed_tags || []);
   const known = new Set(knownTags);
   const hasProposals = proposed.size > 0 || !!item.proposed_collection;

@@ -87,9 +87,10 @@ func (v *BookmarkView) ApproveRaindropMapping(ctx context.Context, source string
 	return vault.ApproveRaindropPlan(preview.Rows, preview.Vocabulary, preview.Mappings, decisions)
 }
 
-func (v *BookmarkView) QueueRaindropBatch(ctx context.Context, batch vault.RaindropPlan) (json.RawMessage, error) {
-	return v.desktopRequest(ctx, http.MethodPost, "raindrop", struct {
+// QueueRaindropBatch queues part of an import. Calls with the same undoID are undone together.
+func (v *BookmarkView) QueueRaindropBatch(ctx context.Context, batch vault.RaindropPlan, undoID string) (json.RawMessage, error) {
+	return v.sendDesktop(ctx, v.client, http.MethodPost, "raindrop", struct {
 		Vault string `json:"vault"`
 		vault.RaindropPlan
-	}{v.vault, batch})
+	}{v.vault, batch}, undoID)
 }

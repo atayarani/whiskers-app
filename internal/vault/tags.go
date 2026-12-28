@@ -206,7 +206,9 @@ func (v *Vault) AddTag(action, name, value, revision string) error {
 	}
 	if err := v.Link(temp, registryPath); errors.Is(err, fs.ErrExist) {
 		return ErrTagStale
-	} else {
+	} else if err != nil {
 		return err
 	}
+	v.wrote(registryPath, nil)
+	return nil
 }

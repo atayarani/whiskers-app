@@ -24,6 +24,9 @@ type companionVault struct {
 	brokenPreview *brokenPreview
 	mergePreview  *mergePreview
 	tagPreview    *tagPreview
+	// writes serializes whole write requests and guards history.
+	writes  sync.Mutex
+	history []undoEntry
 }
 
 func openConfiguredVault(test, live string) (*companionVault, error) {
@@ -168,81 +171,91 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if captureRoute {
-			switch r.URL.Path {
-			case "/v1/captures/options":
-				vault.handleCaptureOptions(w, r, token)
-			case "/v1/captures/check":
-				vault.handleCaptureCheck(w, r, token)
-			default:
-				capture(w, r)
-			}
-			return
-		}
-		if desktopToken != "" && (r.URL.Path == "/v1/trash" || r.URL.Path == "/v1/restore") {
-			vault.handleMove(w, r, desktopToken)
-			return
-		}
-		if desktopToken != "" {
-			switch r.URL.Path {
-			case "/v1/desktop/captures", "/v1/desktop/filing", "/v1/desktop/filing-options":
-				vault.handleDesktopFiling(w, r, desktopToken)
+		route := func(w http.ResponseWriter) {
+			if captureRoute {
+				switch r.URL.Path {
+				case "/v1/captures/options":
+					vault.handleCaptureOptions(w, r, token)
+				case "/v1/captures/check":
+					vault.handleCaptureCheck(w, r, token)
+				default:
+					capture(w, r)
+				}
 				return
-			case "/v1/desktop/move":
+			}
+			if desktopToken != "" && (r.URL.Path == "/v1/trash" || r.URL.Path == "/v1/restore") {
 				vault.handleMove(w, r, desktopToken)
 				return
-			case "/v1/desktop/tags":
-				vault.handleTags(w, r, desktopToken)
-				return
-			case "/v1/desktop/collection-merge":
-				vault.handleCollectionMerge(w, r, desktopToken)
-				return
-			case "/v1/desktop/collection":
-				vault.handleCollection(w, r, desktopToken)
-				return
-			case "/v1/desktop/raindrop":
-				vault.handleRaindrop(w, r, desktopToken)
-				return
-			case "/v1/desktop/edit":
-				vault.handleDesktopEdit(w, r, desktopToken)
-				return
-			case "/v1/desktop/broken":
-				vault.handleBrokenMove(w, r, desktopToken)
-				return
-			case "/v1/desktop/review":
-				vault.handleReview(w, r, desktopToken)
-				return
-			case "/v1/desktop/enrich":
-				vault.handleEnrich(w, r, desktopToken)
+			}
+			if desktopToken != "" {
+				switch r.URL.Path {
+				case "/v1/desktop/captures", "/v1/desktop/filing", "/v1/desktop/filing-options":
+					vault.handleDesktopFiling(w, r, desktopToken)
+					return
+				case "/v1/desktop/move":
+					vault.handleMove(w, r, desktopToken)
+					return
+				case "/v1/desktop/tags":
+					vault.handleTags(w, r, desktopToken)
+					return
+				case "/v1/desktop/collection-merge":
+					vault.handleCollectionMerge(w, r, desktopToken)
+					return
+				case "/v1/desktop/collection":
+					vault.handleCollection(w, r, desktopToken)
+					return
+				case "/v1/desktop/raindrop":
+					vault.handleRaindrop(w, r, desktopToken)
+					return
+				case "/v1/desktop/edit":
+					vault.handleDesktopEdit(w, r, desktopToken)
+					return
+				case "/v1/desktop/broken":
+					vault.handleBrokenMove(w, r, desktopToken)
+					return
+				case "/v1/desktop/review":
+					vault.handleReview(w, r, desktopToken)
+					return
+				case "/v1/desktop/enrich":
+					vault.handleEnrich(w, r, desktopToken)
+					return
+				case "/v1/desktop/undo":
+					vault.handleUndo(w, r, desktopToken)
+					return
+				}
+			}
+			if r.URL.Path != "/bookmarks.json" && r.URL.Path != "/v1/vault-health" {
+				http.NotFound(w, r)
 				return
 			}
+			if r.Method != http.MethodGet {
+				w.Header().Set("Allow", http.MethodGet)
+				http.Error(w, "read only", http.StatusMethodNotAllowed)
+				return
+			}
+			vault.mu.Lock()
+			var data any
+			var err error
+			if r.URL.Path == "/v1/vault-health" {
+				data, err = vault.Health()
+			} else {
+				data, err = vault.List()
+			}
+			vault.mu.Unlock()
+			if err != nil {
+				log.Printf("read vault: %v", err)
+				http.Error(w, "could not read the vault", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			if err := json.NewEncoder(w).Encode(data); err != nil {
+				log.Printf("send vault data: %v", err)
+			}
 		}
-		if r.URL.Path != "/bookmarks.json" && r.URL.Path != "/v1/vault-health" {
-			http.NotFound(w, r)
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			route(w)
 			return
 		}
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
-			http.Error(w, "read only", http.StatusMethodNotAllowed)
-			return
-		}
-		vault.mu.Lock()
-		var data any
-		var err error
-		if r.URL.Path == "/v1/vault-health" {
-			data, err = vault.Health()
-		} else {
-			data, err = vault.List()
-		}
-		vault.mu.Unlock()
-		if err != nil {
-			log.Printf("read vault: %v", err)
-			http.Error(w, "could not read the vault", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(data); err != nil {
-			log.Printf("send vault data: %v", err)
-		}
+		vault.journal(w, r, desktopToken, route)
 	}
 }

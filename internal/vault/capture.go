@@ -154,6 +154,7 @@ func (v *Vault) writeCapture(input CaptureInput, source string, captured time.Ti
 		} else if err != nil {
 			return CaptureResult{}, err
 		}
+		v.wrote(path.Join("_inbox", name), nil)
 		return CaptureResult{Status: "saved", Path: path.Join("_inbox", name)}, nil
 	}
 	return CaptureResult{}, errors.New("capture filename collision")

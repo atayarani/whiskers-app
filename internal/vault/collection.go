@@ -134,6 +134,8 @@ func (v *Vault) CreateCollection(parent, leaf, boundary string) (string, error) 
 	if err := renameCollectionExclusive(dir, stage, leaf); err != nil {
 		return "", err
 	}
+	v.madeDir(path.Join(parent, leaf))
+	v.wrote(path.Join(parent, leaf, "README.md"), nil)
 	return path.Join(parent, leaf), nil
 }
 
@@ -172,9 +174,14 @@ func (v *Vault) RenameCollection(name, revision, leaf string) (string, error) {
 	if string(raw) != string(current) {
 		return "", ErrMoveConflict
 	}
+	records, err := v.filesUnder(name)
+	if err != nil {
+		return "", err
+	}
 	if err := renameCollectionExclusive(dir, path.Base(name), leaf); err != nil {
 		return "", err
 	}
+	v.renamed(name, path.Join(parent, leaf), records)
 	return path.Join(parent, leaf), nil
 }
 

@@ -120,7 +120,7 @@ func (v *BookmarkView) desktopRequest(ctx context.Context, method, endpoint stri
 	return v.sendDesktop(ctx, v.client, method, endpoint, input)
 }
 
-func (v *BookmarkView) sendDesktop(ctx context.Context, client *http.Client, method, endpoint string, input any) (json.RawMessage, error) {
+func (v *BookmarkView) sendDesktop(ctx context.Context, client *http.Client, method, endpoint string, input any, batch ...string) (json.RawMessage, error) {
 	if !v.CanFileCapture() {
 		return nil, errors.New("desktop writes require a managed companion")
 	}
@@ -137,6 +137,10 @@ func (v *BookmarkView) sendDesktop(ctx context.Context, client *http.Client, met
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+v.token)
+	// Requests with one batch ID are undone together.
+	if len(batch) == 1 && batch[0] != "" {
+		req.Header.Set("X-Whiskers-Batch", batch[0])
+	}
 	if input != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

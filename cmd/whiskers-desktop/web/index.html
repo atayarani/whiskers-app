@@ -22,6 +22,8 @@
       <button id="manage-tags" type="button" hidden>Manage tags…</button>
       <button id="preview-raindrop" type="button" hidden>Preview Raindrop import…</button>
       <button id="open-health" type="button" hidden>Vault health…</button>
+      <button id="undo" type="button" hidden>Undo</button>
+      <p id="undo-status" role="status"></p>
       <details id="settings" class="settings">
         <summary>Settings</summary>
         <p id="settings-mode"></p>
@@ -39,6 +41,7 @@
       </details>
       <input id="search" type="search" placeholder="search title + blurb" autocomplete="off">
       <div class="totals" id="totals"></div>
+      <p class="totals" id="git-status" hidden></p>
       <div class="sort-toggle" id="sort-toggle" role="group" aria-label="Sort collections"></div>
       <div id="collection-controls" role="group" aria-label="Collection management" hidden>
         <button type="button" data-collection-action="create">New collection…</button>
@@ -66,12 +69,12 @@
   <dialog id="enrich-dialog" class="write-dialog" aria-labelledby="enrich-heading">
     <form id="enrich-form">
       <h2 id="enrich-heading">Enrich inbox</h2>
-      <p>Extract page metadata and apply registered tag aliases, explicit domain rules, and collection boundaries. Preview writes nothing and never creates tags or collections.</p>
+      <p>Extract page metadata and suggest tags and collections from your vault. Edit a suggestion, or clear Apply to leave a capture unchanged. Preview writes nothing and never creates tags or collections.</p>
       <label><input id="enrich-include-failed" type="checkbox"> Include failed captures (<code>_failed/fetch/</code>)</label>
       <p id="enrich-status" role="status" aria-live="polite"></p>
       <div class="dialog-actions">
         <button id="enrich-preview" type="button">Extract and preview</button>
-        <button id="enrich-apply" type="button" disabled>Apply enrichment</button>
+        <button id="enrich-apply" type="button" disabled>Apply selected (0)</button>
         <button id="enrich-close" type="button">Close</button>
       </div>
       <div id="enrich-results" role="region" aria-label="Enrichment preview" tabindex="0"></div>
@@ -87,8 +90,7 @@
         <p id="review-unknown"></p>
         <label for="review-placement">Choose an existing collection for placement</label>
         <select id="review-placement"></select>
-        <label><input id="review-confirm" type="checkbox" required> I confirm the selected action.</label>
-        <p>Accepting tags rejects all unselected proposed tags. Rejecting proposals rejects all proposed tags and the proposed collection.</p>
+        <p>Accepting tags rejects all unselected proposed tags. Rejecting proposals rejects all proposed tags and the proposed collection. Undo in the sidebar reverses a decision.</p>
         <div class="dialog-actions">
           <button id="review-place" type="submit" value="place-collection">Use selected collection</button>
           <button id="review-accept" type="submit" value="accept-tags">Accept selected tags</button>
@@ -183,7 +185,9 @@
       <p id="filing-bookmark"></p>
       <label for="filing-collection">Collection</label>
       <select id="filing-collection" required autofocus></select>
+      <small id="filing-suggestion"></small>
       <label id="filing-tags-label" for="filing-tags">Tags (optional)</label>
+      <input id="filing-tag-filter" type="search" placeholder="Filter tags" aria-label="Filter tags" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
       <select id="filing-tags" multiple size="7" aria-describedby="filing-tags-hint"></select>
       <small id="filing-tags-hint">Hold Command to select more than one tag.</small>
       <p id="filing-status" role="status"></p>
