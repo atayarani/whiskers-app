@@ -51,9 +51,6 @@ func TestParsePageMetadata(t *testing.T) {
 		if len(got.Keywords) != 2 || got.Keywords[0] != "maps" || got.Keywords[1] != "hiking" {
 			t.Fatalf("unexpected keywords: %v", got.Keywords)
 		}
-		if strings.Contains(got.BodyExcerpt, "ignored script") || !strings.Contains(got.BodyExcerpt, "Vector map data") {
-			t.Fatalf("unexpected body excerpt: %q", got.BodyExcerpt)
-		}
 	})
 
 	t.Run("sparse page falls back to capture title", func(t *testing.T) {
@@ -85,14 +82,14 @@ func TestParsePageMetadata(t *testing.T) {
 		if got.OG.Image != "" || got.CanonicalURL != "" {
 			t.Fatalf("unsafe URLs were accepted: og.image=%q canonical=%q", got.OG.Image, got.CanonicalURL)
 		}
-		if !strings.HasPrefix(got.Title, "Broken Title") || got.TitleSource != "html" {
+		if got.Title != "Fallback" || got.TitleSource != "capture" || got.Outcome != "sparse" {
 			t.Fatalf("unexpected malformed title: %q (%s)", got.Title, got.TitleSource)
 		}
 	})
 
 	t.Run("non-HTML content preserves fallback", func(t *testing.T) {
 		got := ParsePageMetadata("https://fixture.example/spec.pdf", "", "application/pdf", "Spec PDF", []byte("%PDF-1.7"), false)
-		if got.Outcome != "sparse" || got.Title != "Spec PDF" || got.TitleSource != "capture" || got.BodyExcerpt != "" {
+		if got.Outcome != "sparse" || got.Title != "Spec PDF" || got.TitleSource != "capture" {
 			t.Fatalf("unexpected non-HTML result: %+v", got)
 		}
 	})

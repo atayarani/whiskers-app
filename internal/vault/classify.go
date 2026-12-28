@@ -211,33 +211,28 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 	}
 
 	// 2. Apply capture / import tag hints through canonical names and unambiguous aliases.
+	unmappedBefore := len(result.UnmappedTags)
 	for _, hint := range input.ImportedTags {
 		addTag(hint, "import hint")
 	}
+	unmappedHint := len(result.UnmappedTags) > unmappedBefore
+	// Raindrop uses "Unsorted" for bookmarks without a collection, so it is not a filing hint.
+	if isUnsortedHint(input.ImportedCollection) {
+		input.ImportedCollection = ""
+	}
 
-	// 3. Match registered tags and aliases against extracted metadata and text.
-	strongTokens := tokenizeText(strings.Join([]string{
-		input.Meta.Title,
-		input.Meta.OG.Title,
-		input.Meta.OG.SiteName,
-		strings.Join(input.Meta.Keywords, " "),
-		strings.ReplaceAll(urlPath, "/", " "),
-	}, " "))
-	descTokens := tokenizeText(strings.Join([]string{
-		input.Meta.Description,
-		input.Meta.MetaDesc,
-		input.Meta.OG.Description,
-	}, " "))
-	bodyTokens := tokenizeText(input.Meta.BodyExcerpt)
-
+	// 3. Match registered tags in page metadata. Never use body text: menus and prose contain common words.
+	titleTokens := tokenizeText(strings.Join([]string{input.Meta.Title, input.Meta.OG.Title, strings.Join(input.Meta.Keywords, " ")}, " "))
+	descTokens := tokenizeText(input.Meta.Description)
+	siteTokens := tokenizeText(input.Meta.OG.SiteName + " " + urlPath)
 	for _, entry := range tagPhrases {
 		if slices.Contains(result.Tags, entry.canonical) {
 			continue
 		}
 		short := len(entry.phrase) == 1 && len(entry.phrase[0]) <= 2
-		matched := containsTokenSequence(strongTokens, entry.phrase)
-		if !matched && !short {
-			matched = containsTokenSequence(descTokens, entry.phrase) || containsTokenSequence(bodyTokens, entry.phrase)
+		matched := containsTokenSequence(titleTokens, entry.phrase)
+		if !matched && !short && entry.alias == "" {
+			matched = containsTokenSequence(descTokens, entry.phrase)
 		}
 		if matched {
 			result.Tags = append(result.Tags, entry.canonical)
@@ -267,6 +262,9 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 	}
 
 	if domainCollection != "" {
+		if hint, _ := matchExistingCollection(input.ImportedCollection, vocab.Collections); input.ImportedCollection != "" && hint != domainCollection {
+			result.UnmappedCol = input.ImportedCollection
+		}
 		result.Action = "file"
 		result.Collection = domainCollection
 		result.Confidence = 0.95
@@ -281,7 +279,7 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 			result.UnmappedCol = input.ImportedCollection
 			result.Reasons = append(result.Reasons, "imported collection not found: "+input.ImportedCollection)
 		}
-		col, conf, candidates, reason := scoreCollections(input, result.Tags, vocab.Tags, vocab.Collections, strongTokens, descTokens, bodyTokens)
+		col, conf, candidates, reason := scoreCollections(result.Tags, vocab.Collections, titleTokens, descTokens, siteTokens)
 		if col == "" {
 			result.Action = "defer"
 			result.NeedsReview = true
@@ -306,7 +304,7 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 		result.NeedsReview = true
 		result.Reasons = append(result.Reasons, "sparse page metadata")
 	}
-	if result.UnmappedCol != "" {
+	if result.UnmappedCol != "" || unmappedHint {
 		result.Confidence = min(result.Confidence, 0.35)
 		result.NeedsReview = true
 	}
@@ -406,31 +404,21 @@ func matchExistingCollection(hint string, collections []CollectionBoundary) (str
 	return matched, matched != ""
 }
 
-func scoreCollections(input ClassifyInput, matchedTags []string, vocabTags []TagEntry, collections []CollectionBoundary, strongTokens, descTokens, bodyTokens []string) (collection string, confidence float64, candidates []string, reason string) {
+func isUnsortedHint(hint string) bool { return strings.EqualFold(strings.TrimSpace(hint), "unsorted") }
+
+func scoreCollections(matchedTags []string, collections []CollectionBoundary, titleTokens, descTokens, siteTokens []string) (collection string, confidence float64, candidates []string, reason string) {
 	docWeights := map[string]int{}
 	addDoc := func(tokens []string, weight int) {
-		seen := map[string]bool{}
 		for _, tok := range tokens {
-			if len(tok) < 3 || isStopWord(tok) || seen[tok] {
-				continue
-			}
-			seen[tok] = true
-			if weight > docWeights[tok] {
-				docWeights[tok] = weight
+			if len(tok) >= 3 && !isStopWord(tok) {
+				docWeights[tok] = max(docWeights[tok], weight)
 			}
 		}
 	}
-	addDoc(strongTokens, 3)
-	for _, tag := range matchedTags {
-		addDoc(tokenizeText(tag), 3)
-		if i := tagIndex(vocabTags, tag); i >= 0 {
-			for _, alias := range vocabTags[i].Aliases {
-				addDoc(tokenizeText(alias), 2)
-			}
-		}
-	}
+	addDoc(titleTokens, 3)
 	addDoc(descTokens, 2)
-	addDoc(bodyTokens, 1)
+	addDoc(tokenizeText(strings.Join(matchedTags, " ")), 2)
+	addDoc(siteTokens, 1)
 
 	if len(docWeights) == 0 {
 		return "", 0, nil, "insufficient text to match a collection boundary"
@@ -442,6 +430,9 @@ func scoreCollections(input ClassifyInput, matchedTags []string, vocabTags []Tag
 	}
 	scores := make([]scored, 0, len(collections))
 	for _, c := range collections {
+		if isUnsortedHint(c.Name) {
+			continue
+		}
 		includeText, excludeText := splitBoundaryExclusions(c.Boundary)
 		score := 0
 
@@ -512,10 +503,9 @@ func scoreCollections(input ClassifyInput, matchedTags []string, vocabTags []Tag
 		}
 		return "", 0, candidates, "ambiguous collection fit; left for human review"
 	}
-	if best.score >= 4 {
-		return best.name, 0.75, nil, "matched collection boundary for " + best.name
-	}
-	return best.name, 0.35, nil, "weak collection boundary match for " + best.name
+	// Shared words suggest a collection but do not prove it. Measured against a real library, the best
+	// match was right only about half the time, so this always needs review.
+	return best.name, 0.35, nil, "suggested by words shared with the boundary of " + best.name
 }
 
 func splitBoundaryExclusions(boundary string) (include, exclude string) {

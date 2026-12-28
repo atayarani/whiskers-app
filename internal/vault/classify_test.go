@@ -74,7 +74,7 @@ func TestClassifyCapture(t *testing.T) {
 				Description: "Managing Linux services and kernel modules.",
 			},
 		}, vocab)
-		if got.Action != "file" || got.Collection != "dev/linux" || got.NeedsReview {
+		if got.Action != "file" || got.Collection != "dev/linux" || !got.NeedsReview {
 			t.Fatalf("expected dev/linux match, got: %+v", got)
 		}
 	})
@@ -115,7 +115,6 @@ func TestClassifyCapture(t *testing.T) {
 				Outcome:     "complete",
 				Title:       "Good morning hiking",
 				Description: "Topographic maps for trails.",
-				BodyExcerpt: "Let us go on a walk.",
 			},
 		}, vocab)
 		if slices.Contains(got.Tags, "go") {

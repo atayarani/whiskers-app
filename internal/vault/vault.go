@@ -134,6 +134,8 @@ type Snapshot struct {
 	Tags        []tagCount     `json:"tags"`
 	Hosts       []hostCount    `json:"hosts"`
 	Totals      map[string]int `json:"totals"`
+	// skippedPaths names records that bulk changes cannot check: malformed records and records without a URL.
+	skippedPaths []string
 }
 
 // List returns a snapshot without changing vault files.
@@ -165,12 +167,16 @@ func (v *Vault) List() (Snapshot, error) {
 			b, err := readBookmark(tree, path.Join(dir, name), dir, kind)
 			if errors.Is(err, errMalformedBookmark) {
 				skipped++
+				data.skippedPaths = append(data.skippedPaths, path.Join(dir, name))
 				continue
 			}
 			if err != nil {
 				return err
 			}
 			if b.URL == "" {
+				if b.Path != "" {
+					data.skippedPaths = append(data.skippedPaths, b.Path)
+				}
 				continue
 			}
 			if kind == "filed" && item.Kind == "system" {
@@ -291,7 +297,7 @@ func readBookmark(tree fs.FS, name, dir, kind string) (Bookmark, error) {
 	}
 	b.Kind, b.Collection, b.Path = kind, dir, name
 	if b.URL == "" {
-		return Bookmark{}, nil
+		return Bookmark{Path: name}, nil
 	}
 	link, err := url.Parse(b.URL)
 	if err != nil || link.Hostname() == "" || (link.Scheme != "http" && link.Scheme != "https") {

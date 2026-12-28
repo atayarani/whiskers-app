@@ -235,11 +235,23 @@ func TestDesktopTagManagement(t *testing.T) {
 		t.Fatal("stale tag apply mutated tags.yaml")
 	}
 
-	// 1. Confirmed rename: cli -> terminal-tools (preserves comments/unknown/CRLF; reports legacy guides/two.md in failures).
+	// A file that cannot be rewritten safely blocks the whole change before any write.
+	blockedPlan := previewConfirm("rename", "cli", "terminal-tools")
+	if len(blockedPlan.Blocked) != 1 || blockedPlan.Blocked[0].Path != "guides/two.md" {
+		t.Fatalf("legacy record not reported as blocked: %+v", blockedPlan.Blocked)
+	}
+	beforeBlocked := inventory()
+	applyTag(blockedPlan.Confirmation, http.StatusConflict)
+	if !reflect.DeepEqual(beforeBlocked, inventory()) {
+		t.Fatal("a blocked tag change wrote files")
+	}
+	put("guides/two.md", strings.ReplaceAll(beforeBlocked["guides/two.md"], "title: Legacy: Terminal", "title: 'Legacy: Terminal'"))
+
+	// 1. Confirmed rename: cli -> terminal-tools (preserves comments, unknown fields, and CRLF).
 	renamePlan := previewConfirm("rename", "cli", "terminal-tools")
 	renameRes := applyTag(renamePlan.Confirmation, http.StatusOK)
 	applyTag(renamePlan.Confirmation, http.StatusConflict) // one-time token
-	if !renameRes.RegistryUpdated || len(renameRes.UpdatedFiles) != 3 || len(renameRes.Failures) != 1 || renameRes.Failures[0].Path != "guides/two.md" {
+	if len(renamePlan.Blocked) != 0 || !renameRes.RegistryUpdated || len(renameRes.UpdatedFiles) != 4 || len(renameRes.Failures) != 0 {
 		t.Fatalf("unexpected rename apply result: %+v", renameRes)
 	}
 	regAfterRename, _ := os.ReadFile(filepath.Join(root, "tags.yaml"))
@@ -253,24 +265,23 @@ func TestDesktopTagManagement(t *testing.T) {
 	}
 	oneAfterRename, _ := os.ReadFile(filepath.Join(root, "guides/one.md"))
 	if !strings.Contains(string(oneAfterRename), "tags: [terminal-tools, tools, other, other]") ||
-		!strings.Contains(string(oneAfterRename), "proposed_tags: [terminal-tools, pending]") ||
+		!strings.Contains(string(oneAfterRename), "proposed_tags:\n    - terminal-tools\n    - pending\n") ||
 		!strings.HasSuffix(string(oneAfterRename), "Private fixture notes  ") {
 		t.Fatalf("bad guides/one.md after rename:\n%s", oneAfterRename)
 	}
-	// Legacy guides/two.md was reported in Failures and left untouched.
-	if got, _ := os.ReadFile(filepath.Join(root, "guides/two.md")); !strings.Contains(string(got), "title: Legacy: Terminal") {
-		t.Fatalf("legacy guides/two.md corrupted:\n%s", got)
+	if got, _ := os.ReadFile(filepath.Join(root, "guides/two.md")); !strings.Contains(string(got), "tags:\r\n    - terminal-tools\r\n") || !strings.HasSuffix(string(got), "Private fixture notes  ") {
+		t.Fatalf("bad guides/two.md after rename:\n%s", got)
 	}
 
 	// 2. Confirmed merge: terminal-tools -> tools (deduplicates tags, merges aliases into tools).
 	mergePlan := previewConfirm("merge", "terminal-tools", "tools")
 	mergeRes := applyTag(mergePlan.Confirmation, http.StatusOK)
-	if !mergeRes.RegistryUpdated || len(mergeRes.UpdatedFiles) != 3 || len(mergeRes.Failures) != 0 {
+	if !mergeRes.RegistryUpdated || len(mergeRes.UpdatedFiles) != 4 || len(mergeRes.Failures) != 0 {
 		t.Fatalf("unexpected merge apply result: %+v", mergeRes)
 	}
 	oneAfterMerge, _ := os.ReadFile(filepath.Join(root, "guides/one.md"))
 	if !strings.Contains(string(oneAfterMerge), "tags: [tools, other, other]") ||
-		!strings.Contains(string(oneAfterMerge), "proposed_tags: [tools, pending]") ||
+		!strings.Contains(string(oneAfterMerge), "proposed_tags:\n    - tools\n    - pending\n") ||
 		!strings.HasSuffix(string(oneAfterMerge), "Private fixture notes  ") {
 		t.Fatalf("bad guides/one.md after merge:\n%s", oneAfterMerge)
 	}

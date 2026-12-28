@@ -178,7 +178,7 @@ unset desktop_token companion_pid
 2. Select **Trash** in the sidebar.
 3. Select **Restore**. The file returns to `guides/maps/atlas.md`.
 
-Restore requires the original collection and refuses to overwrite a file. Reload after external edits. The companion has no permanent delete action. Keep any `.whiskers-move-*` recovery directory if a move fails. Check the companion log before attempting manual recovery.
+Restore requires the original collection and refuses to overwrite a file. Reload after external edits. The companion has no permanent delete action. If a move is interrupted, the next write-enabled companion puts the original file back when it starts. Keep any `.whiskers-move-*` directory that remains, and check the companion log before you recover it by hand. Bulk changes are refused until it is gone.
 
 ## Add and file bookmarks in the desktop demo
 
@@ -227,7 +227,7 @@ In a managed companion session, select **Manage tags…**. Select a registered t
 
 Use **Create tag** to add a lowercase tag name and a description. Use **Add alias** to add another label for a registered tag. These actions change only `tags.yaml`. The companion rejects duplicate names and aliases. If the registry changes before you save, close the dialog and review the current tags.
 
-Select **Preview rename**, **Preview merge**, or **Preview removal** to compare the current and proposed values. The preview lists changes to `tags.yaml`, bookmark tags, pending proposals, and inbox hints. Renaming keeps the tag description and aliases. Merging shows the source name and aliases on the destination entry. Closing before applying writes nothing. Confirm the checkbox and select **Apply tag change** to revalidate the registry and all affected records before writing.
+Select **Preview rename**, **Preview merge**, or **Preview removal** to compare the current and proposed values. The preview lists changes to `tags.yaml`, bookmark tags, pending proposals, and inbox hints. Renaming keeps the tag description and aliases. Merging shows the source name and aliases on the destination entry. Closing before applying writes nothing. If an affected file cannot be rewritten safely, the preview lists it and the change cannot be applied until you fix that file. Confirm the checkbox and select **Apply tag change** to revalidate the registry and all affected records before writing. The companion updates `tags.yaml` last. If a file fails, the old tag stays registered and you can preview the change again to finish it.
 
 ## Desktop write contract
 

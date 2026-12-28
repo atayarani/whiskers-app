@@ -3,6 +3,7 @@ package vault
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -35,9 +36,12 @@ type TagReferenceChange struct {
 }
 
 type TagPreview struct {
-	Registry         []TagRegistryChange  `json:"registry"`
-	References       []TagReferenceChange `json:"references"`
-	Skipped          int                  `json:"skipped"`
+	Registry     []TagRegistryChange  `json:"registry"`
+	References   []TagReferenceChange `json:"references"`
+	Skipped      int                  `json:"skipped"`
+	SkippedPaths []string             `json:"skippedPaths"`
+	// Blocked lists affected files that cannot be rewritten safely. ApplyTag refuses the whole change.
+	Blocked          []BulkFailure `json:"blocked"`
 	registryRevision string
 	fileRevisions    map[string]string
 }
@@ -48,12 +52,12 @@ type TagApplyResult struct {
 	Failures        []BulkFailure `json:"failures"`
 }
 
-func (v *Vault) scanTagReferences(visit func(name, rev, field string, values []string)) (int, error) {
+func (v *Vault) scanTagReferences(visit func(name, rev, field string, values []string)) ([]string, error) {
 	data, err := v.List()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	skipped := data.Totals["skipped"]
+	skipped := append([]string{}, data.skippedPaths...)
 	for _, b := range data.Bookmarks {
 		var fields []string
 		switch b.Kind {
@@ -75,7 +79,7 @@ func (v *Vault) scanTagReferences(visit func(name, rev, field string, values []s
 		start := bytes.IndexByte(raw, '\n') + 1
 		end := frontmatterEnd.FindIndex(raw[start:])
 		if start == 0 || strings.TrimRight(string(raw[:start]), "\r\n") != "---" || end == nil {
-			skipped++
+			skipped = append(skipped, b.Path)
 			continue
 		}
 		header := string(raw[start : start+end[0]])
@@ -83,18 +87,24 @@ func (v *Vault) scanTagReferences(visit func(name, rev, field string, values []s
 		if err := yaml.Unmarshal([]byte(header), &doc); err != nil {
 			fixed, ok := quoteLegacyTitle(header)
 			if !ok || yaml.Unmarshal([]byte(fixed), &doc) != nil {
-				skipped++
+				skipped = append(skipped, b.Path)
 				continue
 			}
 		}
 		if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-			skipped++
+			skipped = append(skipped, b.Path)
 			continue
 		}
 		// Decode lists independently of the browsing reader, which only uses inline tags.
 		for _, field := range fields {
 			var values []string
-			if node := yamlField(doc.Content[0], field); node != nil && node.Decode(&values) == nil && len(values) > 0 {
+			node := yamlField(doc.Content[0], field)
+			if node == nil {
+				continue
+			}
+			if node.Decode(&values) != nil {
+				skipped = append(skipped, b.Path)
+			} else if len(values) > 0 {
 				visit(b.Path, rawRev, field, values)
 			}
 		}
@@ -115,7 +125,7 @@ func (v *Vault) ListTags() (TagCatalog, error) {
 		catalog.Tags[i].TagEntry = tag
 		index[tag.Name] = i
 	}
-	catalog.Skipped, err = v.scanTagReferences(func(_, _, field string, values []string) {
+	skipped, err := v.scanTagReferences(func(_, _, field string, values []string) {
 		seen := map[string]bool{}
 		for _, value := range values {
 			i, ok := index[value]
@@ -133,6 +143,7 @@ func (v *Vault) ListTags() (TagCatalog, error) {
 			}
 		}
 	})
+	catalog.Skipped = len(skipped)
 	return catalog, err
 }
 
@@ -141,7 +152,11 @@ func (v *Vault) PreviewTag(action, name, target string) (TagPreview, error) {
 	result := TagPreview{
 		Registry:      []TagRegistryChange{},
 		References:    []TagReferenceChange{},
+		Blocked:       []BulkFailure{},
 		fileRevisions: map[string]string{},
+	}
+	if err := v.refuseInterruptedMoves(); err != nil {
+		return result, err
 	}
 	raw, _, _, tags, err := v.readTagRegistry()
 	if err != nil {
@@ -190,7 +205,7 @@ func (v *Vault) PreviewTag(action, name, target string) (TagPreview, error) {
 	default:
 		return result, ErrTagInput
 	}
-	result.Skipped, err = v.scanTagReferences(func(path, rev, field string, values []string) {
+	result.SkippedPaths, err = v.scanTagReferences(func(path, rev, field string, values []string) {
 		if !slices.Contains(values, name) {
 			return
 		}
@@ -214,10 +229,38 @@ func (v *Vault) PreviewTag(action, name, target string) (TagPreview, error) {
 		result.fileRevisions[path] = rev
 		result.References = append(result.References, TagReferenceChange{Path: path, Field: field, Before: values, After: updated})
 	})
-	return result, err
+	if err != nil {
+		return result, err
+	}
+	result.Skipped = len(result.SkippedPaths)
+	paths, changes := result.changesByPath()
+	for _, p := range paths {
+		raw, err := v.ReadFile(p)
+		if err != nil {
+			return result, err
+		}
+		if Revision(raw) != result.fileRevisions[p] {
+			return result, ErrTagStale
+		}
+		if _, err := applyTagFieldUpdates(raw, changes[p]); err != nil {
+			result.Blocked = append(result.Blocked, BulkFailure{Path: p, Error: errRewrite.Error()})
+		}
+	}
+	return result, nil
+}
+
+// changesByPath groups changes so each file is updated in one atomic move.
+func (p TagPreview) changesByPath() ([]string, map[string][]TagReferenceChange) {
+	byPath := map[string][]TagReferenceChange{}
+	for _, ref := range p.References {
+		byPath[ref.Path] = append(byPath[ref.Path], ref)
+	}
+	return slices.Sorted(maps.Keys(byPath)), byPath
 }
 
 // ApplyTag revalidates the tag registry and every affected file before applying a confirmed preview.
+// It writes the registry last, and only after every file succeeds. The old tag stays registered
+// after a failure or interruption, so the same change can be previewed and applied again.
 // The caller must serialize vault writes.
 func (v *Vault) ApplyTag(action, name, target string, preview TagPreview) (TagApplyResult, error) {
 	result := TagApplyResult{UpdatedFiles: []string{}, Failures: []BulkFailure{}}
@@ -227,6 +270,9 @@ func (v *Vault) ApplyTag(action, name, target string, preview TagPreview) (TagAp
 	}
 	if !tagPreviewsEqual(preview, current) {
 		return result, ErrTagStale
+	}
+	if len(current.Blocked) > 0 {
+		return result, ErrBulkBlocked
 	}
 	raw, doc, list, tags, err := v.readTagRegistry()
 	if err != nil {
@@ -243,43 +289,34 @@ func (v *Vault) ApplyTag(action, name, target string, preview TagPreview) (TagAp
 		return result, err
 	}
 
-	// Publish tags.yaml atomically first. If this fails, zero files changed.
-	if err := v.moveFile(Bookmark{Path: registryPath, Revision: preview.registryRevision}, registryPath, func([]byte) ([]byte, error) {
-		return updatedRegistry, nil
-	}); err != nil {
-		if errors.Is(err, ErrMoveConflict) {
-			return result, ErrTagStale
-		}
-		return result, err
-	}
-	result.RegistryUpdated = true
-
-	// Group reference changes by file path so each bookmark is updated in one atomic move.
-	byPath := map[string][]TagReferenceChange{}
-	var paths []string
-	for _, ref := range preview.References {
-		if _, exists := byPath[ref.Path]; !exists {
-			paths = append(paths, ref.Path)
-		}
-		byPath[ref.Path] = append(byPath[ref.Path], ref)
-	}
-	slices.Sort(paths)
+	paths, changes := preview.changesByPath()
 	for _, p := range paths {
-		rev := preview.fileRevisions[p]
-		changes := byPath[p]
-		if err := v.moveFile(Bookmark{Path: p, Revision: rev}, p, func(raw []byte) ([]byte, error) {
-			return applyTagFieldUpdates(raw, changes)
+		if err := v.moveFile(Bookmark{Path: p, Revision: preview.fileRevisions[p]}, p, func(raw []byte) ([]byte, error) {
+			return applyTagFieldUpdates(raw, changes[p])
 		}); err != nil {
 			result.Failures = append(result.Failures, BulkFailure{Path: p, Error: err.Error()})
+			if errors.Is(err, errOriginalRetained) {
+				return result, nil
+			}
 			continue
 		}
 		result.UpdatedFiles = append(result.UpdatedFiles, p)
 	}
+	if len(result.Failures) > 0 {
+		return result, nil
+	}
+	if err := v.moveFile(Bookmark{Path: registryPath, Revision: preview.registryRevision}, registryPath, func([]byte) ([]byte, error) {
+		return updatedRegistry, nil
+	}); err != nil {
+		result.Failures = append(result.Failures, BulkFailure{Path: registryPath, Error: err.Error()})
+		return result, nil
+	}
+	result.RegistryUpdated = true
 	return result, nil
 }
 
 func tagPreviewsEqual(a, b TagPreview) bool {
-	if a.registryRevision == "" || a.registryRevision != b.registryRevision || a.Skipped != b.Skipped {
+	if a.registryRevision == "" || a.registryRevision != b.registryRevision || !slices.Equal(a.SkippedPaths, b.SkippedPaths) {
 		return false
 	}
 	if len(a.Registry) != len(b.Registry) || len(a.References) != len(b.References) || len(a.fileRevisions) != len(b.fileRevisions) {
@@ -325,7 +362,8 @@ func buildUpdatedTagRegistry(raw []byte, doc, list *yaml.Node, tags []TagEntry, 
 		if nameNode == nil {
 			return nil, ErrTagRegistry
 		}
-		nameNode.Value = target
+		// An unquoted number has a different YAML type.
+		nameNode.Tag, nameNode.Value = "!!str", target
 	case "merge":
 		j := tagIndex(tags, target)
 		if j < 0 {
@@ -402,11 +440,14 @@ func applyTagFieldUpdates(raw []byte, changes []TagReferenceChange) ([]byte, err
 		if err := node.Encode(change.After); err != nil {
 			return nil, err
 		}
-		node.Style = yaml.FlowStyle
 		found := false
 		for i := 0; i < len(mapping.Content); i += 2 {
 			if mapping.Content[i].Value == change.Field {
 				old := mapping.Content[i+1]
+				if slices.ContainsFunc(old.Content, func(n *yaml.Node) bool { return n.HeadComment+n.LineComment+n.FootComment != "" }) {
+					return nil, ErrMoveConflict
+				}
+				node.Style = old.Style
 				node.HeadComment, node.LineComment, node.FootComment = old.HeadComment, old.LineComment, old.FootComment
 				mapping.Content[i+1] = &node
 				found = true

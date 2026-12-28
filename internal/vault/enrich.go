@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -106,15 +107,16 @@ type EnrichReport struct {
 }
 
 type captureFrontmatter struct {
-	URL                string       `yaml:"url"`
-	Title              string       `yaml:"title"`
-	Captured           string       `yaml:"captured"`
-	Source             string       `yaml:"source"`
-	ImportedCollection string       `yaml:"imported_collection"`
-	ImportedTags       bookmarkTags `yaml:"imported_tags"`
-	WebSearch          *bool        `yaml:"web_search"`
-	TrashedFrom        string       `yaml:"trashed_from"`
-	TrashedAt          string       `yaml:"trashed_at"`
+	URL                string   `yaml:"url"`
+	Title              string   `yaml:"title"`
+	Captured           string   `yaml:"captured"`
+	Source             string   `yaml:"source"`
+	ImportedCollection string   `yaml:"imported_collection"`
+	ImportedTags       []string `yaml:"imported_tags"`
+	Tags               []string `yaml:"tags"`
+	WebSearch          *bool    `yaml:"web_search"`
+	TrashedFrom        string   `yaml:"trashed_from"`
+	TrashedAt          string   `yaml:"trashed_at"`
 }
 
 func (v *Vault) readSearchAllowlist() (map[string]bool, error) {
@@ -281,10 +283,10 @@ func (v *Vault) EnrichQueue(includeFailed bool) (EnrichQueue, error) {
 			}
 			managed, private, marked := strings.Cut(body, notesMarker)
 			hasNotes := marked && strings.TrimSpace(private) != ""
-			if !marked && sourceQueue == "inbox" && strings.TrimSpace(body) != "" {
-				hasNotes = true
+			if !marked {
+				hasNotes = strings.TrimSpace(stripFailureStamps(body)) != ""
 			}
-			importedTags := slices.Clone([]string(fm.ImportedTags))
+			importedTags := slices.Clone(fm.ImportedTags)
 			if importedTags == nil {
 				importedTags = []string{}
 			}
@@ -560,11 +562,11 @@ func (v *Vault) ApplyEnrichment(req EnrichApply) (EnrichApplyResult, error) {
 				ExistingPath: existing,
 			}, nil
 		}
-		return EnrichApplyResult{
-			Status:       "duplicate",
-			Path:         req.Path,
-			ExistingPath: existing,
-		}, nil
+		destination, err := v.trashFailedDuplicate(req.Path, req.Revision)
+		if err != nil {
+			return EnrichApplyResult{}, err
+		}
+		return EnrichApplyResult{Status: "duplicate", Path: destination, ExistingPath: existing}, nil
 
 	case "fail":
 		reason := cleanSingleLine(req.FailureReason, 400)
@@ -609,6 +611,41 @@ func (v *Vault) findVerifiedFiledURL(data Snapshot, rawURL string) string {
 	return ""
 }
 
+// trashFailedDuplicate records _inbox as the origin, because Restore accepts only _inbox and collections.
+func (v *Vault) trashFailedDuplicate(srcPath, revision string) (string, error) {
+	if err := v.Mkdir("_trash", 0700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", err
+	}
+	if info, err := v.Lstat("_trash"); err != nil || !info.IsDir() {
+		return "", ErrMoveConflict
+	}
+	destination, err := v.freePath("_trash", path.Base(srcPath))
+	if err != nil {
+		return "", err
+	}
+	return destination, v.moveFile(Bookmark{Path: srcPath, Revision: revision}, destination, func(raw []byte) ([]byte, error) {
+		return updateTrashFields(raw, "_inbox", false)
+	})
+}
+
+// freePath adds a numeric suffix when the filename is taken.
+func (v *Vault) freePath(dir, base string) (string, error) {
+	ext := path.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	for i := 1; i <= 100; i++ {
+		candidate := path.Join(dir, base)
+		if i > 1 {
+			candidate = path.Join(dir, fmt.Sprintf("%s-%d%s", stem, i, ext))
+		}
+		if _, err := v.Lstat(candidate); errors.Is(err, fs.ErrNotExist) {
+			return candidate, nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	return "", ErrMoveConflict
+}
+
 func (v *Vault) recordFetchFailure(srcPath, revision, reason string, when time.Time) (res EnrichApplyResult, err error) {
 	createdRoot := false
 	createdFetch := false
@@ -642,9 +679,15 @@ func (v *Vault) recordFetchFailure(srcPath, revision, reason string, when time.T
 		}
 	}()
 
-	destination := path.Join(failedFetchDir, path.Base(srcPath))
+	destination := srcPath
+	fromFailed := path.Dir(srcPath) == failedFetchDir
+	if !fromFailed {
+		if destination, err = v.freePath(failedFetchDir, path.Base(srcPath)); err != nil {
+			return EnrichApplyResult{}, err
+		}
+	}
 	err = v.moveFile(Bookmark{Path: srcPath, Revision: revision}, destination, func(current []byte) ([]byte, error) {
-		return appendFetchFailure(current, reason, when)
+		return appendFetchFailure(current, reason, when, fromFailed)
 	})
 	if err != nil {
 		return EnrichApplyResult{}, err
@@ -652,7 +695,7 @@ func (v *Vault) recordFetchFailure(srcPath, revision, reason string, when time.T
 	return EnrichApplyResult{Status: "failed", Path: destination}, nil
 }
 
-func appendFetchFailure(raw []byte, reason string, when time.Time) ([]byte, error) {
+func appendFetchFailure(raw []byte, reason string, when time.Time, fromFailed bool) ([]byte, error) {
 	opening, header, closing, body, eol, ok := splitEditRecord(raw)
 	if !ok {
 		return nil, ErrMoveConflict
@@ -683,7 +726,8 @@ func appendFetchFailure(raw []byte, reason string, when time.Time) ([]byte, erro
 	if trimmed == "" {
 		return []byte(opening + header + closing + eol + stamp), nil
 	}
-	if isFailureHistoryBody(body) {
+	// A record that is already in _failed keeps its whole history above any new marker.
+	if fromFailed {
 		existing := strings.TrimRight(body, "\r\n")
 		return []byte(opening + header + closing + existing + eol + eol + stamp), nil
 	}
@@ -691,10 +735,10 @@ func appendFetchFailure(raw []byte, reason string, when time.Time) ([]byte, erro
 	return []byte(opening + header + closing + eol + stamp + eol + notesMarker + eol + body), nil
 }
 
-func isFailureHistoryBody(body string) bool {
-	trimmed := strings.TrimSpace(body)
-	return strings.HasPrefix(trimmed, "## Fetch failed (")
-}
+// failureStamp matches only the exact text that appendFetchFailure writes.
+var failureStamp = regexp.MustCompile(`(?m)^## Fetch failed \([0-9T:.+Z-]+\)\r?\n\r?\n[^\r\n]+(?:\r?\n|\z)`)
+
+func stripFailureStamps(body string) string { return failureStamp.ReplaceAllString(body, "") }
 
 func (v *Vault) fileEnrichedCapture(data Snapshot, req EnrichApply, fm captureFrontmatter) (EnrichApplyResult, error) {
 	if _, err := v.collectionReadme(data, req.Collection); err != nil {
@@ -744,8 +788,30 @@ func (v *Vault) fileEnrichedCapture(data Snapshot, req EnrichApply, fm captureFr
 		return EnrichApplyResult{}, err
 	}
 
+	// Keep every import hint that this filing does not use, and send the bookmark to review.
+	lookup, _ := buildTagMatcher(registry)
+	proposed := []string{}
+	for _, hint := range fm.ImportedTags {
+		if hint = strings.TrimSpace(hint); hint != "" && !slices.Contains(tags, lookup[strings.ToLower(hint)]) && !slices.Contains(proposed, hint) {
+			proposed = append(proposed, hint)
+		}
+	}
+	hint, _ := matchExistingCollection(fm.ImportedCollection, []CollectionBoundary{{Name: req.Collection}})
+	keepCollection := fm.ImportedCollection != "" && hint == "" && !isUnsortedHint(fm.ImportedCollection)
+	if len(proposed) > 0 || keepCollection {
+		req.NeedsReview = true
+	}
+	// Tags that the user already wrote stay first.
+	existing := slices.DeleteFunc(slices.Clone(fm.Tags), func(tag string) bool { return tag == "" })
+	for _, tag := range tags {
+		if !slices.Contains(existing, tag) {
+			existing = append(existing, tag)
+		}
+	}
+	tags = existing
+
 	now := time.Now().Format(time.RFC3339)
-	fromFailed := path.Dir(req.Path) == failedFetchDir
+	fields := enrichedFields{title, desc, tags, proposed, keepCollection, ogImage, author, published, now, req.NeedsReview, req.Confidence}
 	err = v.moveFile(Bookmark{Path: req.Path, Revision: req.Revision}, destination, func(current []byte) ([]byte, error) {
 		if _, err := v.collectionReadme(data, req.Collection); err != nil {
 			return nil, ErrFilingOptions
@@ -757,7 +823,7 @@ func (v *Vault) fileEnrichedCapture(data Snapshot, req EnrichApply, fm captureFr
 		if req.RegistryRevision != Revision(curRegRaw) {
 			return nil, ErrTagStale
 		}
-		return buildEnrichedRecord(current, title, desc, tags, ogImage, author, published, now, req.NeedsReview, req.Confidence, fromFailed)
+		return buildEnrichedRecord(current, fields)
 	})
 	if err != nil {
 		return EnrichApplyResult{}, err
@@ -798,7 +864,16 @@ func slugifyTitle(title string) string {
 	return strings.Trim(slug, "-")
 }
 
-func buildEnrichedRecord(raw []byte, title, desc string, tags []string, ogImage, author, published, enrichedAt string, needsReview bool, confidence *float64, fromFailed bool) ([]byte, error) {
+type enrichedFields struct {
+	title, desc                            string
+	tags, proposedTags                     []string
+	keepImportedCollection                 bool
+	ogImage, author, published, enrichedAt string
+	needsReview                            bool
+	confidence                             *float64
+}
+
+func buildEnrichedRecord(raw []byte, f enrichedFields) ([]byte, error) {
 	opening, header, closing, body, eol, ok := splitEditRecord(raw)
 	if !ok {
 		return nil, ErrMoveConflict
@@ -813,7 +888,7 @@ func buildEnrichedRecord(raw []byte, title, desc string, tags []string, ogImage,
 		if err := n.Encode(value); err != nil {
 			return err
 		}
-		if key == "tags" {
+		if key == "tags" || key == "proposed_tags" {
 			n.Style = yaml.FlowStyle
 		}
 		for i := 0; i < len(mapping.Content); i += 2 {
@@ -840,18 +915,18 @@ func buildEnrichedRecord(raw []byte, title, desc string, tags []string, ogImage,
 	}
 
 	// Never touch the saved url field. Preserve unknown metadata, comments, and web_search.
-	if err := set("title", title); err != nil {
+	if err := set("title", f.title); err != nil {
 		return nil, err
 	}
-	if err := set("tags", tags); err != nil {
+	if err := set("tags", f.tags); err != nil {
 		return nil, err
 	}
 	if !hasKey("captured") {
-		if err := set("captured", enrichedAt); err != nil {
+		if err := set("captured", f.enrichedAt); err != nil {
 			return nil, err
 		}
 	}
-	if err := set("enriched", enrichedAt); err != nil {
+	if err := set("enriched", f.enrichedAt); err != nil {
 		return nil, err
 	}
 	if !hasKey("status") {
@@ -864,27 +939,27 @@ func buildEnrichedRecord(raw []byte, title, desc string, tags []string, ogImage,
 			return nil, err
 		}
 	}
-	if ogImage != "" {
-		if err := set("og_image", ogImage); err != nil {
+	if f.ogImage != "" {
+		if err := set("og_image", f.ogImage); err != nil {
 			return nil, err
 		}
 	}
-	if author != "" {
-		if err := set("author", author); err != nil {
+	if f.author != "" {
+		if err := set("author", f.author); err != nil {
 			return nil, err
 		}
 	}
-	if published != "" {
-		if err := set("published", published); err != nil {
+	if f.published != "" {
+		if err := set("published", f.published); err != nil {
 			return nil, err
 		}
 	}
-	if needsReview {
+	if f.needsReview {
 		if err := set("needs_review", true); err != nil {
 			return nil, err
 		}
-		if confidence != nil {
-			if err := set("confidence", *confidence); err != nil {
+		if f.confidence != nil {
+			if err := set("confidence", *f.confidence); err != nil {
 				return nil, err
 			}
 		}
@@ -892,9 +967,41 @@ func buildEnrichedRecord(raw []byte, title, desc string, tags []string, ogImage,
 		remove("needs_review")
 		remove("confidence")
 	}
+	if len(f.proposedTags) > 0 {
+		proposed := f.proposedTags
+		if node := yamlField(mapping, "proposed_tags"); node != nil {
+			var earlier []string
+			if node.Decode(&earlier) != nil {
+				return nil, ErrMoveConflict
+			}
+			for _, tag := range proposed {
+				if !slices.Contains(earlier, tag) {
+					earlier = append(earlier, tag)
+				}
+			}
+			proposed = earlier
+		}
+		if err := set("proposed_tags", proposed); err != nil {
+			return nil, err
+		}
+	}
 	remove("imported_tags")
-	remove("imported_collection")
-	remove("blurb")
+	if !f.keepImportedCollection {
+		remove("imported_collection")
+	}
+
+	// Keep other text that is already above the marker. A user can add it to a failure record.
+	managed, _, marked := strings.Cut(body, notesMarker)
+	desc := inertMarkdown(f.desc)
+	if earlier := strings.TrimSpace(stripFailureStamps(managed)); marked && earlier != "" {
+		if desc != "" {
+			desc += eol + eol
+		}
+		desc += earlier
+	}
+	if desc != "" {
+		remove("blurb")
+	}
 
 	encoded, err := yaml.Marshal(&doc)
 	if err != nil {
@@ -905,18 +1012,24 @@ func buildEnrichedRecord(raw []byte, title, desc string, tags []string, ogImage,
 		closing = "---" + eol
 	}
 
-	// Build managed description while preserving private notes byte-for-byte.
-	var managedPrefix string
+	managedPrefix := ""
 	if desc != "" {
 		managedPrefix = eol + desc + eol + eol
 	}
-	if idx := strings.Index(body, notesMarker); idx >= 0 {
-		tail := body[idx:]
-		return []byte(opening + newHeader + closing + managedPrefix + tail), nil
+	if marked {
+		return []byte(opening + newHeader + closing + managedPrefix + body[len(managed):]), nil
 	}
-	if strings.TrimSpace(body) == "" || (fromFailed && isFailureHistoryBody(body)) {
+	if strings.TrimSpace(stripFailureStamps(body)) == "" {
 		return []byte(opening + newHeader + closing + managedPrefix + notesMarker + eol), nil
 	}
-	// Unmarked body in capture: preserve verbatim below the notes marker.
+	// Keep an unmarked body verbatim below the marker, including text added to a failure record.
 	return []byte(opening + newHeader + closing + managedPrefix + notesMarker + eol + body), nil
+}
+
+var htmlTagStart = regexp.MustCompile(`<([A-Za-z/!])`)
+
+// inertMarkdown stops a page description from loading remote images or HTML in a Markdown editor.
+func inertMarkdown(desc string) string {
+	desc = htmlTagStart.ReplaceAllString(strings.ReplaceAll(desc, "![", "! ["), "‹$1")
+	return strings.TrimLeft(desc, "# ")
 }

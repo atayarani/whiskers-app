@@ -128,7 +128,10 @@ func confirmedBrokenStatus(code int) bool {
 	return code == 404 || code == 410 || code == 451
 }
 
-var errNonPublicLink = errors.New("link check permits only public web destinations")
+var (
+	errNonPublicLink    = errors.New("link check permits only public web destinations")
+	errTooManyRedirects = errors.New("too many link redirects")
+)
 
 func eligibleLink(link *url.URL) bool {
 	if link == nil || link.Hostname() == "" || link.User != nil {
@@ -153,8 +156,8 @@ func linkClient() *http.Client {
 			if !eligibleLink(req.URL) {
 				return errNonPublicLink
 			}
-			if len(via) >= 6 {
-				return errors.New("too many link redirects")
+			if len(via) > 6 {
+				return errTooManyRedirects
 			}
 			req.Header.Del("Referer")
 			return nil

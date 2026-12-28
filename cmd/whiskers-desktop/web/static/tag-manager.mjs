@@ -127,7 +127,8 @@ export function initTagManager(loadData) {
   applyButton.addEventListener("click", async () => {
     if (busy || !confirmation || !confirmBox.checked) return;
     const token = confirmation;
-    const preferred = action.value === "rename" ? nameInput.value : action.value === "merge" ? target.value : "";
+    const source = selects.value;
+    const destination = action.value === "rename" ? nameInput.value : action.value === "merge" ? target.value : "";
     busy = true;
     confirmation = undefined;
     confirmBox.checked = false;
@@ -145,12 +146,15 @@ export function initTagManager(loadData) {
       }
       results.hidden = false;
       catalog = null;
-      await refreshCatalog(preferred);
+      // Keep the same source tag selected if the change must be repeated.
+      await refreshCatalog(res.registryUpdated ? destination : source);
       await loadData();
-      const failureNote = res.failures?.length ? ` ${res.failures.length} failed.` : "";
-      status.textContent = `Tag change applied. Updated ${res.updatedFiles?.length ?? 0} files.${failureNote}` + skippedNote(catalog.skipped);
+      const count = res.updatedFiles?.length ?? 0;
+      status.textContent = (res.registryUpdated
+        ? `Tag change applied. Updated ${count} files.`
+        : `Tag change incomplete. Updated ${count} files. The old tag is still registered. Fix the listed files, then preview the change again.`) + skippedNote(catalog.skipped);
     } catch (error) {
-      status.textContent = applied ? `Tag change applied. Close and reopen to reload. ${error.message}` : error.message;
+      status.textContent = applied ? `The tag change ran. Close and reopen to see the result. ${error.message}` : error.message;
     } finally {
       busy = false;
       renderOptions();
@@ -188,10 +192,13 @@ export function initTagManager(loadData) {
             `${change.path}: ${JSON.stringify(change.before)} → ${JSON.stringify(change.after)}`));
         }
         results.hidden = false;
-        confirmation = preview.confirmation;
+        if (preview.skippedPaths.length) previewSection("Malformed records not checked", preview.skippedPaths);
+        const blocked = preview.blocked;
+        if (blocked.length) previewSection("Files to fix first", blocked.map(item => `${item.path}: ${item.error}`));
+        confirmation = blocked.length ? undefined : preview.confirmation;
         applyControls.hidden = !confirmation;
         confirmBox.checked = false;
-        status.textContent = "Preview ready. No files changed." + skippedNote(preview.skipped);
+        status.textContent = (blocked.length ? "This change cannot be applied yet. Fix the listed files, then preview again." : "Preview ready. No files changed.") + skippedNote(preview.skipped);
       }
     } catch (error) {
       status.textContent = saved ? `Tag saved. Close this dialog to reload. ${error.message}` : error.message;

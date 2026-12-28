@@ -18,6 +18,17 @@ import (
 // ErrMoveConflict means a move no longer matches the expected vault state.
 var ErrMoveConflict = errors.New("bookmark changed, destination exists, or original collection is missing")
 
+const (
+	stagePrefix = ".whiskers-move-"
+	stageOutput = ".updated"
+)
+
+var (
+	errOriginalRetained = errors.New("move failed")
+	// ErrInterruptedMove means a staged original still needs recovery.
+	ErrInterruptedMove = errors.New("an earlier move did not finish; restart the companion to recover it, or check the .whiskers-move- directories")
+)
+
 var (
 	frontmatterEnd = regexp.MustCompile(`(?m)^---\r?$`)
 	trashFields    = regexp.MustCompile(`(?m)^trashed_(?:from|at):[^\r\n]*\r?\n`)
@@ -104,26 +115,32 @@ func (v *Vault) moveFile(b Bookmark, destination string, update func([]byte) ([]
 			return err
 		}
 	}
-	stage := path.Join(path.Dir(b.Path), ".whiskers-move-"+rand.Text())
+	stage := path.Join(path.Dir(b.Path), stagePrefix+rand.Text())
 	if err := v.Mkdir(stage, 0700); err != nil {
 		return err
 	}
 	defer v.Remove(stage)
 	original := path.Join(stage, path.Base(b.Path))
+	output := path.Join(stage, stageOutput)
 	if err := v.Rename(b.Path, original); err != nil {
 		return err
 	}
+	published := false
 	defer func() {
-		if err != nil {
+		// A panic leaves err nil, so do not use it to decide whether the original is still needed.
+		if !published {
 			if rollback := v.Link(original, b.Path); rollback != nil {
 				// Keep the original in the staging directory if its old path is occupied.
-				err = fmt.Errorf("move failed: %v; original retained at %s: %v", err, original, rollback)
+				err = fmt.Errorf("%w: %v; original retained at %s: %v", errOriginalRetained, err, original, rollback)
 				return
 			}
 		}
 		if cleanup := v.Remove(original); cleanup != nil {
 			log.Printf("could not remove staged bookmark %s: %v", original, cleanup)
+			return
 		}
+		// Remove the output last. RecoverMoves uses it to tell a published move from an interrupted one.
+		_ = v.Remove(output)
 	}()
 	info, err := v.Lstat(original)
 	if err != nil {
@@ -147,18 +164,18 @@ func (v *Vault) moveFile(b Bookmark, destination string, update func([]byte) ([]
 		if info, err := v.Lstat(path.Join(dir, "README.md")); err != nil || !info.Mode().IsRegular() {
 			return ErrMoveConflict
 		}
-		return v.Link(original, destination)
+		err = v.Link(original, destination)
+		published = err == nil
+		return err
 	}
 	updated, err := update(raw)
 	if err != nil {
 		return err
 	}
-	output := path.Join(stage, ".updated")
 	file, err := v.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
 	if err != nil {
 		return err
 	}
-	defer v.Remove(output)
 	_, err = file.Write(updated)
 	if err == nil {
 		err = file.Sync()
@@ -173,7 +190,9 @@ func (v *Vault) moveFile(b Bookmark, destination string, update func([]byte) ([]
 	if !bytes.Equal(current, raw) {
 		return ErrMoveConflict
 	}
-	return v.Link(output, destination)
+	err = v.Link(output, destination)
+	published = err == nil
+	return err
 }
 
 func updateTrashFields(raw []byte, collection string, restore bool) ([]byte, error) {

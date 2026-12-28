@@ -18,9 +18,7 @@ export function initEnrich(loadData) {
     if (entry.action === "file") return entry.classification.needs_review ? "File (needs review)" : "File";
     if (entry.action === "defer") return "Leave for human review";
     if (entry.action === "fail") return "Record fetch failure";
-    if (entry.action === "duplicate") {
-      return entry.item.source_queue === "inbox" ? "Duplicate (move to Trash)" : "Duplicate (already filed)";
-    }
+    if (entry.action === "duplicate") return "Duplicate (move to Trash)";
     return entry.action;
   }
 
@@ -65,10 +63,10 @@ export function initEnrich(loadData) {
         addLine(li, "Ambiguous candidates", entry.classification.candidates.join(", "));
       }
       if (entry.classification?.unmapped_tags?.length) {
-        addLine(li, "Unregistered tags skipped", entry.classification.unmapped_tags.join(", "));
+        addLine(li, "Unregistered tags", entry.classification.unmapped_tags.join(", "));
       }
       if (entry.classification?.unmapped_collection) {
-        addLine(li, "Missing collection skipped", entry.classification.unmapped_collection);
+        addLine(li, "Collection not found", entry.classification.unmapped_collection);
       }
       const consent = entry.item.search_consent;
       if (consent) {

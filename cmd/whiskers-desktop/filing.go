@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/atayarani/whiskers/internal/vault"
 )
@@ -56,7 +57,7 @@ func (v *BookmarkView) AddTag(ctx context.Context, action, name, value, revision
 }
 
 func (v *BookmarkView) ApplyTag(ctx context.Context, confirmation string) (json.RawMessage, error) {
-	return v.desktopRequest(ctx, http.MethodPost, "tags", map[string]string{
+	return v.applyBulk(ctx, "tags", map[string]string{
 		"vault": v.vault, "action": "apply", "confirmation": confirmation,
 	})
 }
@@ -67,7 +68,7 @@ func (v *BookmarkView) PreviewCollectionMerge(ctx context.Context, from, to stri
 }
 
 func (v *BookmarkView) ApplyCollectionMerge(ctx context.Context, confirmation string) (json.RawMessage, error) {
-	return v.desktopRequest(ctx, http.MethodPost, "collection-merge", map[string]string{
+	return v.applyBulk(ctx, "collection-merge", map[string]string{
 		"vault": v.vault, "confirmation": confirmation,
 	})
 }
@@ -101,7 +102,25 @@ func (v *BookmarkView) EditBookmark(ctx context.Context, path, revision string, 
 	return false, err
 }
 
+const bulkTimeout = 10 * time.Minute
+
+// applyBulk waits longer than other requests because a bulk change syncs every file to disk.
+func (v *BookmarkView) applyBulk(ctx context.Context, endpoint string, input any) (json.RawMessage, error) {
+	client := *v.client
+	client.Timeout = bulkTimeout
+	result, err := v.sendDesktop(ctx, &client, http.MethodPost, endpoint, input)
+	var transport *url.Error
+	if errors.As(err, &transport) {
+		return nil, errors.New("the companion did not answer, so some files may have changed; reload and preview the change again before you retry")
+	}
+	return result, err
+}
+
 func (v *BookmarkView) desktopRequest(ctx context.Context, method, endpoint string, input any) (json.RawMessage, error) {
+	return v.sendDesktop(ctx, v.client, method, endpoint, input)
+}
+
+func (v *BookmarkView) sendDesktop(ctx context.Context, client *http.Client, method, endpoint string, input any) (json.RawMessage, error) {
 	if !v.CanFileCapture() {
 		return nil, errors.New("desktop writes require a managed companion")
 	}
@@ -121,7 +140,7 @@ func (v *BookmarkView) desktopRequest(ctx context.Context, method, endpoint stri
 	if input != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := v.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

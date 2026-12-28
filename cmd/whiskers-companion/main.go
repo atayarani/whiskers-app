@@ -102,6 +102,13 @@ func main() {
 			log.Fatal(err)
 		}
 		defer lock.Close()
+		restored, err := vault.RecoverMoves()
+		for _, name := range restored {
+			log.Printf("recovered %s after an interrupted move", name)
+		}
+		if err != nil {
+			log.Printf("could not recover every interrupted move: %v", err)
+		}
 	}
 	if err := serve(vault, *port, token, origin, desktopToken); err != nil {
 		log.Fatal(err)

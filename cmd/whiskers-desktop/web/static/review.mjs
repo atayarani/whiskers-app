@@ -37,6 +37,7 @@ export function initReviewQueue(loadData) {
     line("Description", bookmark.blurb);
     line("Current tags", (bookmark.tags || []).join(", "));
     line("Current collection", bookmark.collection);
+    if (bookmark.imported_collection) line("Imported collection", bookmark.imported_collection);
     if (item.confidence != null) line("Confidence", String(item.confidence));
     if (item.proposed_collection) {
       line("Proposed collection", item.proposed_collection.name);

@@ -3,13 +3,16 @@ package vault
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -21,7 +24,7 @@ import (
 
 const (
 	maxExtractBodyBytes = 1 << 20
-	maxExtractExcerpt   = 4096
+	maxURLBytes         = 2048
 	maxJSONLDBytes      = 64 << 10
 	maxExtractWorkers   = 4
 	extractUserAgent    = "Whiskers/1.0"
@@ -51,7 +54,6 @@ type PageMetadata struct {
 	OG            OpenGraph `json:"og,omitempty"`
 	Author        string    `json:"author,omitempty"`
 	Published     string    `json:"published,omitempty"`
-	BodyExcerpt   string    `json:"body_excerpt,omitempty"`
 	Title         string    `json:"title"`
 	TitleSource   string    `json:"title_source"`
 	Description   string    `json:"description,omitempty"`
@@ -102,6 +104,26 @@ func fetchPageMetadataBatch(ctx context.Context, client *http.Client, targets []
 	return results, nil
 }
 
+// fetchErrorText returns fixed text. Network errors can contain redirect URLs with tokens and local
+// server addresses, and failure records are stored in the vault.
+func fetchErrorText(err error) string {
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	var netErr net.Error
+	switch {
+	case errors.Is(err, errTooManyRedirects):
+		return "too many redirects"
+	case errors.As(err, &netErr) && netErr.Timeout():
+		return "connection timed out"
+	case errors.As(err, &dns):
+		return "host name not found"
+	case errors.As(err, &cert):
+		return "TLS certificate not trusted"
+	default:
+		return "could not connect"
+	}
+}
+
 func fetchPageMetadata(ctx context.Context, client *http.Client, savedURL, captureTitle string) (PageMetadata, error) {
 	if err := ctx.Err(); err != nil {
 		return PageMetadata{}, err
@@ -143,7 +165,7 @@ func fetchPageMetadata(ctx context.Context, client *http.Client, savedURL, captu
 		if errors.Is(err, errNonPublicLink) {
 			fallback.Error = "destination blocked by network safety policy"
 		} else {
-			fallback.Error = cleanSingleLine(err.Error(), 240)
+			fallback.Error = fetchErrorText(err)
 		}
 		return fallback, nil
 	}
@@ -242,7 +264,6 @@ func ParsePageMetadata(savedURL, finalURL, contentType, captureTitle string, bod
 	mediaType, params, _ := mime.ParseMediaType(contentType)
 	isHTML := mediaType == "" || mediaType == "text/html" || mediaType == "application/xhtml+xml"
 	var jsonLDTitle, jsonLDDesc, twitterDesc, ogImageURL string
-	var placeholderSeen bool
 
 	if isHTML && len(body) > 0 {
 		decoded := decodeHTMLBytes(body, params["charset"])
@@ -254,8 +275,8 @@ func ParsePageMetadata(savedURL, finalURL, contentType, captureTitle string, bod
 		}
 
 		tokens := html.NewTokenizer(strings.NewReader(decoded))
-		var titleBuf, jsonLDBuf, bodyBuf strings.Builder
-		var inTitle, inJSONLD, inHead bool
+		var titleBuf, jsonLDBuf strings.Builder
+		var inTitle, inJSONLD bool
 		skip := map[string]int{}
 		skipping := func() bool {
 			for _, n := range skip {
@@ -291,11 +312,6 @@ func ParsePageMetadata(savedURL, finalURL, contentType, captureTitle string, bod
 					if jsonLDBuf.Len() < maxJSONLDBytes {
 						jsonLDBuf.Write(text)
 					}
-				} else if !inHead && !skipping() && bodyBuf.Len() < maxExtractExcerpt*2 {
-					if bodyBuf.Len() > 0 {
-						bodyBuf.WriteByte(' ')
-					}
-					bodyBuf.Write(text)
 				}
 			case html.StartTagToken, html.SelfClosingTagToken:
 				rawTag, hasAttr := tokens.TagName()
@@ -317,12 +333,6 @@ func ParsePageMetadata(savedURL, finalURL, contentType, captureTitle string, bod
 					}
 				}
 				switch tag {
-				case "head":
-					if typ == html.StartTagToken {
-						inHead = true
-					}
-				case "body":
-					inHead = false
 				case "title":
 					if typ == html.StartTagToken && meta.PageTitle == "" && skip["svg"] == 0 && !skipping() {
 						inTitle = true
@@ -368,15 +378,15 @@ func ParsePageMetadata(savedURL, finalURL, contentType, captureTitle string, bod
 						}
 					case "image":
 						if meta.OG.Image == "" {
-							meta.OG.Image = resolveHTTPURL(baseURL, content)
+							meta.OG.Image = resolveHTTPURL(baseURL, attrs["content"])
 						}
 					case "image:url":
 						if ogImageURL == "" {
-							ogImageURL = resolveHTTPURL(baseURL, content)
+							ogImageURL = resolveHTTPURL(baseURL, attrs["content"])
 						}
 					case "url":
 						if meta.OG.URL == "" {
-							meta.OG.URL = resolveHTTPURL(baseURL, content)
+							meta.OG.URL = resolveHTTPURL(baseURL, attrs["content"])
 						}
 					}
 					switch name {
@@ -416,8 +426,6 @@ func ParsePageMetadata(savedURL, finalURL, contentType, captureTitle string, bod
 				rawTag, _ := tokens.TagName()
 				tag := string(rawTag)
 				switch tag {
-				case "head":
-					inHead = false
 				case "title":
 					if inTitle {
 						inTitle = false
@@ -460,28 +468,63 @@ func ParsePageMetadata(savedURL, finalURL, contentType, captureTitle string, bod
 		if meta.MetaDesc == "" && twitterDesc != "" {
 			meta.MetaDesc = twitterDesc
 		}
-		meta.BodyExcerpt = cleanSingleLine(bodyBuf.String(), maxExtractExcerpt)
 	}
 
 	// Resolve title with placeholder detection and capture-title fallback.
 	ogTitle := stripSiteSuffix(meta.OG.Title, meta.OG.SiteName)
 	htmlTitle := stripSiteSuffix(meta.PageTitle, meta.OG.SiteName)
 	ldTitle := stripSiteSuffix(jsonLDTitle, meta.OG.SiteName)
-
-	placeholderSeen = isPlaceholderTitle(meta.OG.Title) || isPlaceholderTitle(meta.PageTitle) || isPlaceholderTitle(jsonLDTitle)
+	placeholder := func(title string) bool {
+		return isPlaceholderTitle(title) || isLoginTitle(title, meta.OG.SiteName, savedURL)
+	}
+	placeholderSeen := placeholder(meta.OG.Title) || placeholder(meta.PageTitle) || placeholder(jsonLDTitle)
+	brandOnly := false
+	usable := func(title string) bool {
+		if title == "" || placeholder(title) || strings.ContainsRune(title, utf8.RuneError) {
+			return false
+		}
+		brand := isBrandTitle(title, meta.OG.SiteName, savedURL)
+		if brand && cleanCapture != "" && !strings.EqualFold(title, cleanCapture) {
+			return false
+		}
+		brandOnly = brand
+		return true
+	}
 
 	switch {
-	case usablePageTitle(ogTitle, meta.OG.SiteName, cleanCapture):
+	case usable(ogTitle):
 		meta.Title, meta.TitleSource = ogTitle, "og"
-	case usablePageTitle(htmlTitle, meta.OG.SiteName, cleanCapture):
+	case usable(htmlTitle):
 		meta.Title, meta.TitleSource = htmlTitle, "html"
-	case usablePageTitle(ldTitle, meta.OG.SiteName, cleanCapture):
+	case usable(ldTitle):
 		meta.Title, meta.TitleSource = ldTitle, "json-ld"
 	case cleanCapture != "":
 		meta.Title, meta.TitleSource = cleanCapture, "capture"
 	default:
 		meta.Title, meta.TitleSource = fallbackTitleFromURL(savedURL), "url"
 	}
+	fallbackTitle := meta.TitleSource == "capture" || meta.TitleSource == "url"
+	login := isLoginRedirect(savedURL, finalURL)
+	if login || placeholderSeen && fallbackTitle {
+		// The response describes a login or error page, so keep none of its metadata.
+		blocked := PageMetadata{
+			URL: savedURL, FinalURL: meta.FinalURL, ContentType: contentType, BodyTruncated: truncated, PageTitle: meta.PageTitle,
+			Outcome: "blocked", Error: "page returned a login, bot-wall, or error page",
+			Title: cleanCapture, TitleSource: "capture",
+		}
+		if cleanCapture == "" {
+			blocked.Title, blocked.TitleSource = fallbackTitleFromURL(savedURL), "url"
+		}
+		return blocked
+	}
+	readable := func(value string) string {
+		if strings.ContainsRune(value, utf8.RuneError) {
+			return ""
+		}
+		return value
+	}
+	meta.MetaDesc, meta.OG.Description, jsonLDDesc = readable(meta.MetaDesc), readable(meta.OG.Description), readable(jsonLDDesc)
+	meta.Author, meta.Published = readable(meta.Author), readable(meta.Published)
 
 	// Resolve description without inventing content.
 	switch {
@@ -497,20 +540,11 @@ func ParsePageMetadata(savedURL, finalURL, contentType, captureTitle string, bod
 		meta.Description, meta.DescSource = meta.OG.Description, "og"
 	case jsonLDDesc != "":
 		meta.Description, meta.DescSource = jsonLDDesc, "json-ld"
-	case !placeholderSeen && meta.BodyExcerpt != "":
-		if summary := excerptSummary(meta.BodyExcerpt, meta.Title); summary != "" {
-			meta.Description, meta.DescSource = summary, "body"
-		}
 	}
 
-	switch {
-	case placeholderSeen && meta.TitleSource != "og" && meta.TitleSource != "html" && meta.TitleSource != "json-ld" && meta.Description == "":
-		meta.Outcome = "blocked"
-		meta.Error = "page returned a bot-wall or error placeholder"
-	case meta.TitleSource == "capture" || meta.TitleSource == "url" || meta.Description == "":
+	meta.Outcome = "complete"
+	if fallbackTitle || brandOnly || meta.Description == "" {
 		meta.Outcome = "sparse"
-	default:
-		meta.Outcome = "complete"
 	}
 	return meta
 }
@@ -521,6 +555,10 @@ func decodeHTMLBytes(body []byte, charset string) string {
 		runes := make([]rune, len(body))
 		for i, b := range body {
 			runes[i] = rune(b)
+			// Pages with this label often use windows-1252, where these bytes are punctuation.
+			if b >= 0x80 && b < 0xA0 {
+				runes[i] = utf8.RuneError
+			}
 		}
 		return string(runes)
 	}
@@ -532,7 +570,6 @@ func cleanSingleLine(value string, maxBytes int) string {
 		return ""
 	}
 	value = strings.ToValidUTF8(value, "\uFFFD")
-	value = strings.ReplaceAll(value, notesMarker, "")
 	value = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
 			return ' '
@@ -540,6 +577,10 @@ func cleanSingleLine(value string, maxBytes int) string {
 		return r
 	}, value)
 	value = strings.Join(strings.Fields(value), " ")
+	// Removing one marker can join the text around it into another marker.
+	for strings.Contains(value, notesMarker) {
+		value = strings.Join(strings.Fields(strings.ReplaceAll(value, notesMarker, " ")), " ")
+	}
 	return truncateUTF8(value, maxBytes)
 }
 
@@ -555,7 +596,7 @@ func truncateUTF8(s string, maxBytes int) string {
 
 func resolveHTTPURL(base *url.URL, raw string) string {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsControl(r) }) {
+	if raw == "" || len(raw) > maxURLBytes || strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsControl(r) }) {
 		return ""
 	}
 	parsed, err := url.Parse(raw)
@@ -653,7 +694,7 @@ func stripSiteSuffix(title, siteName string) string {
 	if title == "" || siteName == "" || strings.EqualFold(title, siteName) {
 		return title
 	}
-	for _, sep := range []string{" | ", " - ", " — ", " – ", " · ", " :: "} {
+	for _, sep := range []string{" | ", " - ", " — ", " – ", " · ", " • ", " :: "} {
 		suffix := sep + siteName
 		if len(title) > len(suffix) && strings.EqualFold(title[len(title)-len(suffix):], suffix) {
 			trimmed := strings.TrimSpace(title[:len(title)-len(suffix)])
@@ -665,14 +706,60 @@ func stripSiteSuffix(title, siteName string) string {
 	return title
 }
 
-func usablePageTitle(title, siteName, captureTitle string) bool {
-	if title == "" || isPlaceholderTitle(title) {
+// isBrandTitle reports a title that only names the site, such as "Instagram" on a profile page.
+func isBrandTitle(title, siteName, savedURL string) bool {
+	link, err := url.Parse(savedURL)
+	if err != nil || strings.Trim(link.Path, "/") == "" && link.RawQuery == "" {
 		return false
 	}
-	if siteName != "" && strings.EqualFold(title, siteName) && captureTitle != "" && !strings.EqualFold(captureTitle, siteName) {
+	return namesSite(title, siteName, link)
+}
+
+func namesSite(text, siteName string, link *url.URL) bool {
+	name := strings.Join(tokenizeText(text), "")
+	if name == "" || name == strings.Join(tokenizeText(siteName), "") {
+		return name != ""
+	}
+	labels := strings.Split(strings.ToLower(link.Hostname()), ".")
+	return slices.Contains(labels[:len(labels)-1], name)
+}
+
+// isLoginTitle accepts "Log in to Example" only when the rest names the site. Articles can start the same way.
+func isLoginTitle(title, siteName, savedURL string) bool {
+	link, err := url.Parse(savedURL)
+	if err != nil {
 		return false
 	}
-	return true
+	lower := strings.ToLower(strings.TrimSpace(title))
+	for _, prefix := range []string{"log in to ", "login to ", "sign in to "} {
+		if rest, ok := strings.CutPrefix(lower, prefix); ok {
+			return rest == "your account" || rest == "continue" || namesSite(rest, siteName, link)
+		}
+	}
+	return false
+}
+
+func isLoginRedirect(savedURL, finalURL string) bool {
+	return !isLoginURL(savedURL) && isLoginURL(finalURL)
+}
+
+func isLoginURL(raw string) bool {
+	link, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host, _, _ := strings.Cut(strings.ToLower(link.Hostname()), ".")
+	if host == "sso" {
+		return true
+	}
+	names := append(strings.Split(strings.ToLower(link.Path), "/"), host)
+	return slices.ContainsFunc(names, func(name string) bool {
+		switch strings.TrimSuffix(name, path.Ext(name)) {
+		case "login", "log-in", "signin", "sign-in", "sign_in", "wp-login":
+			return true
+		}
+		return false
+	})
 }
 
 func isPlaceholderTitle(title string) bool {
@@ -680,8 +767,13 @@ func isPlaceholderTitle(title string) bool {
 	if s == "" {
 		return false
 	}
+	// These words are also normal topics, so "Cloudflare - Wikipedia" must not match.
+	switch strings.TrimRight(s, ".!?… ") {
+	case "cloudflare", "error", "forbidden", "unauthorized", "not found", "untitled":
+		return true
+	}
 	candidates := []string{s}
-	for _, sep := range []string{" | ", " - ", " — ", " – ", " · "} {
+	for _, sep := range []string{" | ", " - ", " — ", " – ", " · ", " • ", " :: "} {
 		if before, _, ok := strings.Cut(s, sep); ok {
 			candidates = append(candidates, strings.TrimSpace(before))
 		}
@@ -689,11 +781,11 @@ func isPlaceholderTitle(title string) bool {
 	for _, c := range candidates {
 		c = strings.TrimRight(c, ".!?… ")
 		switch c {
-		case "just a moment", "attention required", "access denied", "403 forbidden", "forbidden",
-			"401 unauthorized", "unauthorized", "404 not found", "page not found", "not found",
-			"cloudflare", "verify you are human", "are you a robot", "robot or human",
+		case "just a moment", "attention required", "access denied", "403 forbidden",
+			"401 unauthorized", "404 not found", "page not found",
+			"verify you are human", "are you a robot", "robot or human",
 			"security check", "checking your browser", "please wait", "ddos-guard",
-			"untitled", "sign in", "log in", "login", "error", "service unavailable",
+			"sign in", "log in", "login", "service unavailable",
 			"too many requests", "bad gateway", "gateway timeout":
 			return true
 		}
@@ -712,25 +804,4 @@ func fallbackTitleFromURL(rawURL string) string {
 		return host
 	}
 	return truncateUTF8(host+"/"+p, 300)
-}
-
-func excerptSummary(excerpt, title string) string {
-	excerpt = strings.TrimSpace(excerpt)
-	if excerpt == "" || strings.EqualFold(excerpt, title) || isPlaceholderTitle(excerpt) {
-		return ""
-	}
-	if len(excerpt) <= 240 {
-		return excerpt
-	}
-	// Prefer a sentence boundary within 240 bytes.
-	head := truncateUTF8(excerpt, 240)
-	for i := len(head) - 1; i >= 40; i-- {
-		if (head[i] == '.' || head[i] == '!' || head[i] == '?') && (i+1 == len(head) || head[i+1] == ' ') {
-			return strings.TrimSpace(head[:i+1])
-		}
-	}
-	if idx := strings.LastIndexByte(head, ' '); idx >= 40 {
-		return strings.TrimSpace(head[:idx]) + "…"
-	}
-	return head
 }

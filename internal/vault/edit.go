@@ -140,8 +140,11 @@ func stripLineBreak(s string) string {
 
 func splitEditRecord(raw []byte) (opening, header, closing, body, eol string, ok bool) {
 	start := bytes.IndexByte(raw, '\n') + 1
+	if start == 0 || strings.TrimSuffix(string(raw[:start-1]), "\r") != "---" {
+		return "", "", "", "", "", false
+	}
 	end := frontmatterEnd.FindIndex(raw[start:])
-	if start == 0 || end == nil {
+	if end == nil {
 		return "", "", "", "", "", false
 	}
 	eol = "\n"

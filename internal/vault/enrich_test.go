@@ -144,7 +144,7 @@ func TestEnrichEndToEndFixtures(t *testing.T) {
 	if !reflect.DeepEqual(snapshotVaultFiles(t, v), initial) {
 		t.Fatal("dry run modified vault files")
 	}
-	if dry.Totals["filed"] != 4 || dry.Totals["needs_review"] != 2 || dry.Totals["failed"] != 3 || dry.Totals["deferred"] != 1 || dry.Totals["duplicates"] != 1 {
+	if dry.Totals["filed"] != 4 || dry.Totals["needs_review"] != 3 || dry.Totals["failed"] != 3 || dry.Totals["deferred"] != 1 || dry.Totals["duplicates"] != 1 {
 		t.Fatalf("unexpected dry run totals: %+v", dry.Totals)
 	}
 	// Check search consent evaluation: 01 has web_search: false overriding allowlist; 02 uses allowlist; 05 has explicit web_search: true.
@@ -185,7 +185,7 @@ func TestEnrichEndToEndFixtures(t *testing.T) {
 	if !strings.HasPrefix(applied.Items[0].ResultPath, "guides/maps/") ||
 		!strings.Contains(completeText, "url: http://docs.fixture/complete?ref=saved") ||
 		!strings.Contains(completeText, "title: Alpine Trail Atlas") ||
-		!strings.Contains(completeText, "tags: [atlas, command-line]") ||
+		!strings.Contains(completeText, "tags: [atlas]") ||
 		!strings.Contains(completeText, "og_image: http://docs.fixture/img/alpine.png") ||
 		!strings.Contains(completeText, "author: Jane Cartographer") ||
 		!strings.Contains(completeText, "published: \"2026-05-01\"") ||
@@ -323,18 +323,19 @@ func TestEnrichConflictAndSafetyGuards(t *testing.T) {
 		t.Fatalf("expected anchor record in skipped paths, got %v", q.SkippedPaths)
 	}
 
-	// Failure move must NOT overwrite an existing different file at _failed/fetch/collide.md.
+	// A failure must not overwrite a different file in _failed/fetch. It uses a free name, so the inbox drains.
 	collideRev := Revision([]byte(initial["_inbox/collide.md"]))
-	if _, err := v.ApplyEnrichment(EnrichApply{
+	failed, err := v.ApplyEnrichment(EnrichApply{
 		Path: "_inbox/collide.md", Revision: collideRev, Action: "fail", FailureReason: "HTTP 503",
-	}); !errors.Is(err, ErrMoveConflict) {
-		t.Fatalf("expected ErrMoveConflict on _failed/fetch collision, got %v", err)
+	})
+	if err != nil || failed.Path != "_failed/fetch/collide-2.md" {
+		t.Fatalf("unexpected failure destination: %+v (%v)", failed, err)
 	}
 	if got, _ := v.ReadFile("_failed/fetch/collide.md"); string(got) != initial["_failed/fetch/collide.md"] {
 		t.Fatal("existing _failed/fetch/collide.md was overwritten")
 	}
-	if got, _ := v.ReadFile("_inbox/collide.md"); string(got) != initial["_inbox/collide.md"] {
-		t.Fatal("_inbox/collide.md was lost on collision")
+	if got, _ := v.ReadFile(failed.Path); !strings.Contains(string(got), "docs.fixture/collide") || !strings.Contains(string(got), "HTTP 503") {
+		t.Fatalf("bad failure record: %s", got)
 	}
 
 	// Stale registry revision must reject filing.

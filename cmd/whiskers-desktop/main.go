@@ -35,11 +35,14 @@ func main() {
 	macOSDir := filepath.Dir(executable)
 	contents := filepath.Dir(macOSDir)
 	helper := filepath.Join(contents, "Helpers", "whiskers-companion")
+	portable := filepath.Base(macOSDir) == "MacOS" && filepath.Base(contents) == "Contents" && portableHelperExists(helper)
 	switch {
 	case err == nil:
 		if flag.NFlag() != 0 || flag.NArg() != 0 {
 			log.Fatal("the packaged app uses its read-only target and does not accept arguments")
 		}
+	case errors.Is(err, os.ErrNotExist) && portable && (flag.NFlag() != 0 || flag.NArg() != 0):
+		log.Fatal("the packaged app is read-only and does not accept arguments")
 	case errors.Is(err, os.ErrNotExist) && flag.NFlag() != 0:
 		target = desktopTarget{Port: *port, Vault: *test}
 		if (*test == "") == (*live == "") || flag.NArg() != 0 {
@@ -56,8 +59,7 @@ func main() {
 			log.Fatal(err)
 		}
 		token = os.Getenv("WHISKERS_DESKTOP_TOKEN")
-	case errors.Is(err, os.ErrNotExist) && flag.NArg() == 0 &&
-		filepath.Base(macOSDir) == "MacOS" && filepath.Base(contents) == "Contents" && portableHelperExists(helper):
+	case errors.Is(err, os.ErrNotExist) && portable:
 		view = &BookmarkView{portable: &portableReader{helper: helper}}
 	default:
 		log.Fatalf("could not load the bundled target: %v", err)

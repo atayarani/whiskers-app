@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -13,19 +14,28 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+var (
+	ErrBulkBlocked = errors.New("some affected files cannot be updated; preview the change to see them, then fix those files")
+	errRewrite     = errors.New("cannot rewrite this frontmatter safely; edit the file by hand, for example by quoting a title that contains a colon")
+)
+
 type BulkFailure struct {
 	Path  string `json:"path"`
 	Error string `json:"error"`
 }
 
 type CollectionMergePreview struct {
-	Moves        []CollectionMergeMove      `json:"moves"`
-	InboxHints   []CollectionMergeReference `json:"inboxHints"`
-	Proposals    []CollectionMergeReference `json:"proposals"`
-	Excluded     []string                   `json:"excluded"`
-	revisions    map[string]string
-	readmeRev    string
-	hasTrashDeps bool
+	Moves      []CollectionMergeMove      `json:"moves"`
+	InboxHints []CollectionMergeReference `json:"inboxHints"`
+	Proposals  []CollectionMergeReference `json:"proposals"`
+	Excluded   []string                   `json:"excluded"`
+	// Blocked lists affected files that cannot be rewritten safely. ApplyCollectionMerge refuses the merge.
+	Blocked       []BulkFailure `json:"blocked"`
+	SkippedPaths  []string      `json:"skippedPaths"`
+	RemovesSource bool          `json:"removesSource"`
+	revisions     map[string]string
+	readmeRev     string
+	hasTrashDeps  bool
 }
 
 type CollectionMergeMove struct {
@@ -62,7 +72,11 @@ func (v *Vault) PreviewCollectionMerge(from, to string) (CollectionMergePreview,
 	result := CollectionMergePreview{
 		Moves: []CollectionMergeMove{}, InboxHints: []CollectionMergeReference{},
 		Proposals: []CollectionMergeReference{}, Excluded: []string{},
+		Blocked: []BulkFailure{}, SkippedPaths: []string{},
 		revisions: map[string]string{},
+	}
+	if err := v.refuseInterruptedMoves(); err != nil {
+		return result, err
 	}
 	data, err := v.List()
 	if err != nil {
@@ -88,15 +102,23 @@ func (v *Vault) PreviewCollectionMerge(from, to string) (CollectionMergePreview,
 		// Prefer an exact path, including a nested collection, over an import label.
 		return hint == from || (!collections[hint] && !strings.Contains(from, "/") && canonicalFrom != "" && importCollectionSlug(hint) == canonicalFrom)
 	}
-	recordRev := func(p string) error {
-		if _, exists := result.revisions[p]; exists {
-			return nil
-		}
+	result.SkippedPaths = append(result.SkippedPaths, data.skippedPaths...)
+	// Record the revision and, for a reference, check now that the file can be rewritten.
+	record := func(p, field string) error {
 		raw, err := v.ReadFile(p)
 		if err != nil {
 			return err
 		}
+		if known, exists := result.revisions[p]; exists && known != Revision(raw) {
+			return ErrMoveConflict
+		}
 		result.revisions[p] = Revision(raw)
+		if field == "" {
+			return nil
+		}
+		if _, err := updateCollectionReference(raw, field, to); err != nil {
+			result.Blocked = append(result.Blocked, BulkFailure{Path: p, Error: errRewrite.Error()})
+		}
 		return nil
 	}
 	sourceFiles := make(map[string]bool)
@@ -111,20 +133,20 @@ func (v *Vault) PreviewCollectionMerge(from, to string) (CollectionMergePreview,
 				}
 				result.Moves = append(result.Moves, CollectionMergeMove{From: b.Path, To: destination, Collision: err == nil})
 				sourceFiles[path.Base(b.Path)] = true
-				if err := recordRev(b.Path); err != nil {
+				if err := record(b.Path, ""); err != nil {
 					return result, err
 				}
 			}
 			if b.proposedCollection == from {
 				result.Proposals = append(result.Proposals, CollectionMergeReference{Path: b.Path, Value: b.proposedCollection})
-				if err := recordRev(b.Path); err != nil {
+				if err := record(b.Path, "proposed_collection"); err != nil {
 					return result, err
 				}
 			}
 		case "inbox":
 			if matchImport(b.ImportedCollection) {
 				result.InboxHints = append(result.InboxHints, CollectionMergeReference{Path: b.Path, Value: b.ImportedCollection})
-				if err := recordRev(b.Path); err != nil {
+				if err := record(b.Path, "imported_collection"); err != nil {
 					return result, err
 				}
 			}
@@ -147,6 +169,7 @@ func (v *Vault) PreviewCollectionMerge(from, to string) (CollectionMergePreview,
 			result.Excluded = append(result.Excluded, name)
 		}
 	}
+	result.RemovesSource = len(result.Excluded) == 0 && !result.hasTrashDeps
 	return result, nil
 }
 
@@ -166,6 +189,14 @@ func (v *Vault) ApplyCollectionMerge(from, to string, preview CollectionMergePre
 	if !mergePreviewsEqual(preview, current) {
 		return result, ErrMoveConflict
 	}
+	if len(current.Blocked) > 0 {
+		return result, ErrBulkBlocked
+	}
+	// fail reports whether to stop because an original is only in a staging directory.
+	fail := func(p string, err error) bool {
+		result.Failures = append(result.Failures, BulkFailure{Path: p, Error: err.Error()})
+		return errors.Is(err, errOriginalRetained)
+	}
 
 	movedTo := map[string]string{}
 	for _, move := range preview.Moves {
@@ -173,22 +204,21 @@ func (v *Vault) ApplyCollectionMerge(from, to string, preview CollectionMergePre
 		dest := move.To
 		if move.Collision {
 			raw, err := v.ReadFile(move.From)
-			if err != nil {
-				result.Failures = append(result.Failures, BulkFailure{Path: move.From, Error: err.Error()})
-				continue
+			if err == nil && Revision(raw) != rev {
+				err = ErrMoveConflict
 			}
-			if Revision(raw) != rev {
-				result.Failures = append(result.Failures, BulkFailure{Path: move.From, Error: ErrMoveConflict.Error()})
-				continue
+			if err == nil {
+				dest, err = v.collisionMergeDestination(to, path.Base(move.From), raw)
 			}
-			dest, err = v.collisionMergeDestination(to, path.Base(move.From), raw)
 			if err != nil {
-				result.Failures = append(result.Failures, BulkFailure{Path: move.From, Error: err.Error()})
+				fail(move.From, err)
 				continue
 			}
 		}
 		if err := v.moveFile(Bookmark{Path: move.From, Revision: rev}, dest, nil); err != nil {
-			result.Failures = append(result.Failures, BulkFailure{Path: move.From, Error: err.Error()})
+			if fail(move.From, err) {
+				return result, nil
+			}
 			continue
 		}
 		movedTo[move.From] = dest
@@ -200,7 +230,9 @@ func (v *Vault) ApplyCollectionMerge(from, to string, preview CollectionMergePre
 		if err := v.moveFile(Bookmark{Path: hint.Path, Revision: rev}, hint.Path, func(raw []byte) ([]byte, error) {
 			return updateCollectionReference(raw, "imported_collection", to)
 		}); err != nil {
-			result.Failures = append(result.Failures, BulkFailure{Path: hint.Path, Error: err.Error()})
+			if fail(hint.Path, err) {
+				return result, nil
+			}
 			continue
 		}
 		result.UpdatedHints = append(result.UpdatedHints, hint.Path)
@@ -215,27 +247,58 @@ func (v *Vault) ApplyCollectionMerge(from, to string, preview CollectionMergePre
 		if err := v.moveFile(Bookmark{Path: targetPath, Revision: rev}, targetPath, func(raw []byte) ([]byte, error) {
 			return updateCollectionReference(raw, "proposed_collection", to)
 		}); err != nil {
-			result.Failures = append(result.Failures, BulkFailure{Path: targetPath, Error: err.Error()})
+			if fail(targetPath, err) {
+				return result, nil
+			}
 			continue
 		}
 		result.UpdatedProps = append(result.UpdatedProps, targetPath)
 	}
 
-	// Remove the empty source collection only when nothing remains (no failures, excluded files, child collections, or Trash deps).
-	if len(result.Failures) == 0 && len(preview.Excluded) == 0 && !current.hasTrashDeps {
-		entries, err := fs.ReadDir(v.FS(), from)
-		if err == nil && len(entries) == 1 && entries[0].Name() == "README.md" && entries[0].Type().IsRegular() {
-			readme := path.Join(from, "README.md")
-			if raw, err := v.ReadFile(readme); err == nil && Revision(raw) == preview.readmeRev {
-				if err := v.Remove(readme); err == nil {
-					if err := v.Remove(from); err == nil {
-						result.SourceRemoved = true
-					}
-				}
-			}
+	if len(result.Failures) == 0 && preview.RemovesSource {
+		if err := v.removeMergedSource(from, preview.readmeRev); err != nil {
+			fail(from, err)
+		} else {
+			result.SourceRemoved = true
 		}
 	}
 	return result, nil
+}
+
+// removeMergedSource removes a collection that contains only its previewed README.
+// If the directory cannot be removed, it puts the README back so the collection stays visible.
+func (v *Vault) removeMergedSource(from, readmeRev string) error {
+	entries, err := fs.ReadDir(v.FS(), from)
+	if err != nil {
+		return err
+	}
+	if len(entries) != 1 || entries[0].Name() != "README.md" || !entries[0].Type().IsRegular() {
+		return errors.New("the source collection has new files, so it was kept")
+	}
+	readme := path.Join(from, "README.md")
+	info, err := v.Lstat(readme)
+	if err != nil {
+		return err
+	}
+	raw, err := v.ReadFile(readme)
+	if err != nil {
+		return err
+	}
+	if Revision(raw) != readmeRev {
+		return errors.New("the source README changed, so the collection was kept")
+	}
+	if err := v.Remove(readme); err != nil {
+		return err
+	}
+	if err := v.Remove(from); err != nil {
+		file, restoreErr := v.OpenFile(readme, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+		if restoreErr == nil {
+			_, restoreErr = file.Write(raw)
+			restoreErr = errors.Join(restoreErr, file.Sync(), file.Close())
+		}
+		return errors.Join(fmt.Errorf("could not remove the empty source collection: %w", err), restoreErr)
+	}
+	return nil
 }
 
 func mergePreviewsEqual(a, b CollectionMergePreview) bool {

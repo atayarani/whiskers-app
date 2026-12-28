@@ -855,7 +855,7 @@ import { initEnrich } from "./enrich.mjs";
     mergeConfirmation = undefined;
     mergeConfirm.checked = false;
     mergeApplyControls.hidden = true;
-    mergePreview.disabled = mergeDestination.disabled = mergeApply.disabled = true;
+    mergePreview.disabled = mergeDestination.disabled = mergeApply.disabled = $("merge-close").disabled = true;
     mergeStatus.textContent = "Applying collection merge…";
     try {
       const res = await Call.ByName("main.BookmarkView.ApplyCollectionMerge", token);
@@ -872,13 +872,15 @@ import { initEnrich } from "./enrich.mjs";
       }
       await loadData();
       const removedNote = res.sourceRemoved ? " Removed empty source collection." : " Source collection kept.";
-      const failureNote = res.failures?.length ? ` ${res.failures.length} failed.` : "";
-      mergeStatus.textContent = `Merge complete: moved ${res.moved?.length ?? 0} bookmarks.${removedNote}${failureNote}`;
+      const moved = `moved ${res.moved?.length ?? 0} bookmarks.${removedNote}`;
+      mergeStatus.textContent = res.failures?.length
+        ? `Merge incomplete: ${moved} ${res.failures.length} failed. Preview the merge again to finish it.`
+        : `Merge complete: ${moved}`;
     } catch (error) {
       mergeStatus.textContent = error.message;
     } finally {
       mergeBusy = false;
-      mergePreview.disabled = mergeDestination.disabled = false;
+      mergePreview.disabled = mergeDestination.disabled = $("merge-close").disabled = false;
     }
   });
   mergeForm.addEventListener("submit", async event => {
@@ -901,12 +903,17 @@ import { initEnrich } from "./enrich.mjs";
       mergeSection("Inbox hints", preview.inboxHints.map(reference));
       mergeSection("Pending proposals", preview.proposals.map(reference));
       mergeSection("Not included in the move", preview.excluded);
+      if (preview.removesSource) mergeSection("Removed after the move", [`${draft.from}/README.md and the empty collection`]);
+      if (preview.skippedPaths.length) mergeSection("Malformed records not checked", preview.skippedPaths);
+      const blocked = preview.blocked;
+      if (blocked.length) mergeSection("Files to fix first", blocked.map(item => `${item.path}: ${item.error}`));
       mergeResults.hidden = false;
-      mergeConfirmation = preview.confirmation;
+      mergeConfirmation = blocked.length ? undefined : preview.confirmation;
       mergeApplyControls.hidden = !mergeConfirmation;
       mergeConfirm.checked = false;
       mergeApply.disabled = true;
-      mergeStatus.textContent = collisions.length ? "Preview ready. Colliding moves will receive hash-suffixed filenames." : "Preview ready. No files changed.";
+      mergeStatus.textContent = blocked.length ? "This merge cannot be applied yet. Fix the listed files, then preview again."
+        : collisions.length ? "Preview ready. Colliding moves will receive hash-suffixed filenames." : "Preview ready. No files changed.";
     } catch (error) {
       if (mergeDraft === draft && mergeDialog.open) mergeStatus.textContent = error.message;
     } finally {

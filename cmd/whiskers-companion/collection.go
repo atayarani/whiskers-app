@@ -64,16 +64,15 @@ func (v *companionVault) handleCollectionMerge(w http.ResponseWriter, r *http.Re
 			http.Error(w, "wrong vault", http.StatusConflict)
 			return
 		}
-		v.mu.Lock()
-		preview := v.mergePreview
-		if preview == nil || input.Confirmation != preview.Confirmation {
-			v.mu.Unlock()
-			http.Error(w, "preview the collection merge again", http.StatusConflict)
-			return
-		}
-		v.mergePreview = nil
-		result, err := v.ApplyCollectionMerge(preview.From, preview.To, preview.CollectionMergePreview)
-		v.mu.Unlock()
+		allowBulkWrite(w)
+		result, err := locked(v, func() (vault.CollectionMergeResult, error) {
+			preview := v.mergePreview
+			if preview == nil || input.Confirmation != preview.Confirmation {
+				return vault.CollectionMergeResult{}, errPreviewAgain
+			}
+			v.mergePreview = nil
+			return v.ApplyCollectionMerge(preview.From, preview.To, preview.CollectionMergePreview)
+		})
 		writeDesktopResult(w, result, err, http.StatusOK)
 	default:
 		w.Header().Set("Allow", "GET, POST")

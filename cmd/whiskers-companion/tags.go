@@ -3,13 +3,18 @@ package main
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/atayarani/whiskers/internal/vault"
 )
+
+var errPreviewAgain = errors.New("this preview was replaced or already used; preview the change again")
 
 type tagPreview struct {
 	vault.TagPreview
@@ -17,6 +22,13 @@ type tagPreview struct {
 	Name         string `json:"-"`
 	Target       string `json:"-"`
 	Confirmation string `json:"confirmation"`
+}
+
+// allowBulkWrite extends the server's write deadline. A bulk change syncs every file to disk.
+func allowBulkWrite(w http.ResponseWriter) {
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		log.Printf("extend bulk write deadline: %v", err)
+	}
 }
 
 func (v *companionVault) handleTags(w http.ResponseWriter, r *http.Request, token string) {
@@ -86,16 +98,15 @@ func (v *companionVault) handleTags(w http.ResponseWriter, r *http.Request, toke
 				http.Error(w, "expected a tag preview confirmation", http.StatusBadRequest)
 				return
 			}
-			v.mu.Lock()
-			preview := v.tagPreview
-			if preview == nil || input.Confirmation != preview.Confirmation {
-				v.mu.Unlock()
-				http.Error(w, "preview the tag change again", http.StatusConflict)
-				return
-			}
-			v.tagPreview = nil
-			result, err = v.ApplyTag(preview.Action, preview.Name, preview.Target, preview.TagPreview)
-			v.mu.Unlock()
+			allowBulkWrite(w)
+			result, err = locked(v, func() (vault.TagApplyResult, error) {
+				preview := v.tagPreview
+				if preview == nil || input.Confirmation != preview.Confirmation {
+					return vault.TagApplyResult{}, errPreviewAgain
+				}
+				v.tagPreview = nil
+				return v.ApplyTag(preview.Action, preview.Name, preview.Target, preview.TagPreview)
+			})
 		default:
 			http.Error(w, "only tag creation, alias addition, and confirmed preview apply are writable", http.StatusBadRequest)
 			return

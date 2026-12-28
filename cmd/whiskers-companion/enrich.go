@@ -30,9 +30,7 @@ func (v *companionVault) handleEnrich(w http.ResponseWriter, r *http.Request, to
 			http.Error(w, "expected failed=true or failed=false", http.StatusBadRequest)
 			return
 		}
-		v.mu.Lock()
-		queue, err := v.EnrichQueue(includeFailed)
-		v.mu.Unlock()
+		queue, err := locked(v, func() (vault.EnrichQueue, error) { return v.EnrichQueue(includeFailed) })
 		writeDesktopResult(w, queue, err, http.StatusOK)
 	case http.MethodPost:
 		contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -55,12 +53,18 @@ func (v *companionVault) handleEnrich(w http.ResponseWriter, r *http.Request, to
 			http.Error(w, "wrong vault", http.StatusConflict)
 			return
 		}
-		v.mu.Lock()
-		result, err := v.ApplyEnrichment(input.Apply)
-		v.mu.Unlock()
+		result, err := locked(v, func() (vault.EnrichApplyResult, error) { return v.ApplyEnrichment(input.Apply) })
 		writeDesktopResult(w, result, err, http.StatusOK)
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// locked releases the vault mutex even if fn panics. net/http recovers the panic, so a mutex that
+// stays locked would block every later request.
+func locked[T any](v *companionVault, fn func() (T, error)) (T, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return fn()
 }

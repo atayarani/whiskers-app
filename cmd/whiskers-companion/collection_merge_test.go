@@ -124,6 +124,7 @@ func TestDesktopCollectionMergePreview(t *testing.T) {
 			{Path: "_broken/check.md", Value: source},
 		},
 		Excluded: []string{"field-guides/bad.md", "field-guides/maps/", "field-guides/scratch.txt"},
+		Blocked:  []vault.BulkFailure{}, SkippedPaths: []string{"field-guides/bad.md"},
 	}
 	if got := preview(source); !reflect.DeepEqual(got, want) {
 		t.Fatalf("preview: %+v\nwant: %+v", got, want)
