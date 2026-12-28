@@ -46,12 +46,20 @@ func (v *BookmarkView) ChooseVault(ctx context.Context) (json.RawMessage, error)
 }
 
 func (p *portableReader) read(ctx context.Context, vault string) (json.RawMessage, error) {
+	body, err := p.run(ctx, "-snapshot-vault", vault)
+	if body == nil || err != nil {
+		return nil, err
+	}
+	return validateSnapshot(body, vault)
+}
+
+func (p *portableReader) run(ctx context.Context, mode, vault string) ([]byte, error) {
 	if vault == "" {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, p.helper, "-snapshot-vault", vault)
+	cmd := exec.CommandContext(ctx, p.helper, mode, vault)
 	cmd.Env = []string{}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -77,5 +85,5 @@ func (p *portableReader) read(ctx context.Context, vault string) (json.RawMessag
 	if waitErr != nil {
 		return nil, errors.New("could not read the vault: check the AGENTS.md marker and the _inbox directory")
 	}
-	return validateSnapshot(body, vault)
+	return body, nil
 }

@@ -2,6 +2,7 @@ import { Call, Events } from "/wails/runtime.js";
 import { bookmarkChanges } from "./edit-draft.mjs";
 import "./tag-manager.mjs";
 import { initRaindropPreview } from "./raindrop.mjs";
+import "./health.mjs";
 
 /* bm web ui — vanilla JS. No framework, no build step.
  * Single IIFE; module-scope `state` holds everything. */
@@ -543,6 +544,7 @@ import { initRaindropPreview } from "./raindrop.mjs";
   function render() {
     if (!state.data) return;
     $("preview-raindrop").hidden = false;
+    $("open-health").hidden = false;
     renderTotals();
     renderSortToggle();
     renderHierarchy();

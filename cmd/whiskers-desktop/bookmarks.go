@@ -42,7 +42,15 @@ func (v *BookmarkView) List(ctx context.Context) (json.RawMessage, error) {
 		defer p.mu.Unlock()
 		return p.read(ctx, p.vault)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.base+"/bookmarks.json", nil)
+	body, err := v.getVaultJSON(ctx, "/bookmarks.json")
+	if err != nil {
+		return nil, err
+	}
+	return validateSnapshot(body, v.vault)
+}
+
+func (v *BookmarkView) getVaultJSON(ctx context.Context, endpoint string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.base+endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -59,9 +67,9 @@ func (v *BookmarkView) List(ctx context.Context) (json.RawMessage, error) {
 		return nil, err
 	}
 	if len(body) > maxBookmarkBytes {
-		return nil, errors.New("bookmark response exceeds 8 MiB")
+		return nil, errors.New("vault response exceeds 8 MiB")
 	}
-	return validateSnapshot(body, v.vault)
+	return body, nil
 }
 
 func validateSnapshot(body []byte, vault string) (json.RawMessage, error) {

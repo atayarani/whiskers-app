@@ -10,7 +10,14 @@ func TestPortableReader(t *testing.T) {
 	t.Setenv("WHISKERS_DESKTOP_TOKEN", "synthetic-token-that-must-not-reach-helper")
 	helper := filepath.Join(t.TempDir(), "whiskers-companion")
 	const snapshot = `{"vault":"/demo","bookmarks":[]}`
-	script := "#!/bin/sh\n[ \"$#\" = 2 ] && [ \"$1\" = -snapshot-vault ] && [ -z \"${WHISKERS_DESKTOP_TOKEN+x}\" ] || exit 1\nprintf '%s' '" + snapshot + "'\n"
+	script := `#!/bin/sh
+[ "$#" = 2 ] && [ -z "${WHISKERS_DESKTOP_TOKEN+x}" ] || exit 1
+case "$1" in
+  -snapshot-vault) printf '%s' '` + snapshot + `' ;;
+  -health-vault) printf '%s' '{"vault":"/demo","unusedTags":["maps"]}' ;;
+  *) exit 1 ;;
+esac
+`
 	if err := os.WriteFile(helper, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -28,6 +35,9 @@ func TestPortableReader(t *testing.T) {
 	if data, err := view.List(t.Context()); string(data) != snapshot || err != nil {
 		t.Fatalf("snapshot returned %s, %v", data, err)
 	}
+	if report, err := view.HealthReport(t.Context()); err != nil || len(report.UnusedTags) != 1 || report.UnusedTags[0] != "maps" {
+		t.Fatalf("portable health report returned %+v, %v", report, err)
+	}
 	if view.CanManage() {
 		t.Fatal("portable browsing enabled management")
 	}
@@ -37,5 +47,8 @@ func TestPortableReader(t *testing.T) {
 	view.portable.vault = "/wrong"
 	if _, err := view.List(t.Context()); err == nil {
 		t.Fatal("accepted a snapshot from the wrong vault")
+	}
+	if _, err := view.HealthReport(t.Context()); err == nil {
+		t.Fatal("accepted a health report from the wrong vault")
 	}
 }

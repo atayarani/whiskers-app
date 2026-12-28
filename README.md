@@ -177,6 +177,15 @@ Select **Approve mapping plan** to review the resolved bookmark hints and the ad
 
 Select **Queue approved bookmarks** to create the approved vocabulary and save the new bookmarks in `_inbox/` with their mapped hints. Whiskers shows progress and failures, and it does not start enrichment. If an import stops or some bookmarks fail, correct the cause and select **Retry approved import**. The companion checks the current vault before each batch and does not duplicate bookmarks it already saved. Closing the preview before you select Queue writes nothing.
 
+## Check vault health
+
+Open **Vault health…** from the sidebar. Select **Refresh report** to read the current vault again. The report does not change files or check links online.
+
+- **Possible duplicates:** Compare active filed and inbox URLs without fragments or host case. Keep the query, path, and scheme.
+- **Missing descriptions and pending reviews:** Check active bookmarks in user collections for an empty managed description or a review flag.
+- **Unused and similar tags:** Check registered names and aliases against active filed tags. Flag similar registered names after you ignore case and separators. For names of four or more characters, also flag names one edit apart.
+- **Sparse or empty collections:** List user collections with fewer than three active bookmarks. Count nested collections separately.
+
 ## Import a Ghostty theme
 
 Open **Appearance** in the desktop sidebar or the Chrome extension popup. Select **Import Ghostty theme** and choose a Ghostty theme file, including one without an extension.

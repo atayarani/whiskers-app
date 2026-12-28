@@ -102,6 +102,13 @@ func TestReadOnlyCompanion(t *testing.T) {
 		if !bytes.Equal(out, rec.Body.Bytes()) {
 			t.Fatalf("helper and HTTP snapshots differ\nhelper: %s\nHTTP: %s", out, rec.Body.Bytes())
 		}
+		health := request(http.MethodGet, host, "/v1/vault-health")
+		cmd = exec.CommandContext(t.Context(), helper, "-health-vault", dir)
+		cmd.Env = []string{}
+		out, err = cmd.Output()
+		if err != nil || health.Code != http.StatusOK || !bytes.Equal(out, health.Body.Bytes()) {
+			t.Fatalf("helper and HTTP health reports differ: %v\nhelper: %s\nHTTP: %s", err, out, health.Body.Bytes())
+		}
 		for name, want := range files {
 			if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != want {
 				t.Fatalf("read changed %s: %v", name, err)

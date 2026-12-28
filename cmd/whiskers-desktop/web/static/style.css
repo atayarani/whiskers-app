@@ -165,7 +165,7 @@ body {
 
 #refresh:hover { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
 
-#add-bookmark, #manage-tags, #preview-raindrop { margin: 8px 12px 0; }
+#add-bookmark, #manage-tags, #preview-raindrop, #open-health { margin: 8px 12px 0; }
 
 #capture-dialog, #filing-dialog, #edit-dialog, .write-dialog {
   width: min(28rem, 90vw);
@@ -176,14 +176,14 @@ body {
 }
 dialog form { display: grid; gap: 8px; }
 dialog :is(h2, p) { margin: 0; overflow-wrap: anywhere; }
-dialog :is(input, select, textarea, button), #add-bookmark, #manage-tags, #preview-raindrop, #collection-controls button {
+dialog :is(input, select, textarea, button), #add-bookmark, #manage-tags, #preview-raindrop, #open-health, #collection-controls button {
   color: var(--fg);
   background: var(--chip-bg);
   border: 1px solid var(--border);
   padding: 5px 8px;
   font: inherit;
 }
-dialog :focus-visible, #add-bookmark:focus-visible, #manage-tags:focus-visible, #preview-raindrop:focus-visible, #collection-controls :focus-visible {
+dialog :focus-visible, #add-bookmark:focus-visible, #manage-tags:focus-visible, #preview-raindrop:focus-visible, #open-health:focus-visible, #collection-controls :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -196,7 +196,11 @@ dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; 
 :is(#merge-results, #tag-results) { max-height: 45vh; overflow: auto; overflow-wrap: anywhere; }
 :is(#merge-results, #tag-results) h3 { margin: 0; }
 :is(#merge-results, #tag-results) h3 + h3 { margin-top: 8px; }
-#raindrop-dialog { width: min(46rem, 90vw); }
+#health-dialog, #raindrop-dialog { width: min(46rem, 90vw); }
+#health-results { max-height: 57vh; overflow: auto; overflow-wrap: anywhere; }
+#health-results h3, #health-results ul { margin: 4px 0; }
+#health-results li { white-space: pre-line; }
+#health-results section + section { margin-top: 12px; }
 #raindrop-results { max-height: 45vh; overflow: auto; }
 #raindrop-dialog:has(#raindrop-mapping:not([hidden])) #raindrop-results { max-height: 24vh; }
 #raindrop-results table { width: 100%; table-layout: fixed; border-collapse: collapse; }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -46,20 +47,26 @@ func main() {
 	port := flag.Int("port", 0, "loopback port (0 selects a free port)")
 	tokenFile := flag.String("capture-token-file", "", "absolute path of a private capture token file")
 	snapshotVault := flag.String("snapshot-vault", "", "print one read-only snapshot of a compatible vault")
+	healthVault := flag.String("health-vault", "", "print one read-only report for the desktop helper")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		log.Fatal("unexpected positional arguments")
 	}
-	if *snapshotVault != "" {
+	if *snapshotVault != "" || *healthVault != "" {
 		if flag.NFlag() != 1 {
-			log.Fatal("-snapshot-vault must be used alone")
+			log.Fatal("use one read-only vault helper flag alone")
 		}
-		root, err := vault.OpenSnapshot(*snapshotVault)
+		root, err := vault.OpenSnapshot(cmp.Or(*snapshotVault, *healthVault))
 		if err != nil {
 			log.Fatal(err)
 		}
 		defer root.Close()
-		data, err := root.List()
+		var data any
+		if *healthVault != "" {
+			data, err = root.Health()
+		} else {
+			data, err = root.List()
+		}
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -187,7 +194,7 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 				return
 			}
 		}
-		if r.URL.Path != "/bookmarks.json" {
+		if r.URL.Path != "/bookmarks.json" && r.URL.Path != "/v1/vault-health" {
 			http.NotFound(w, r)
 			return
 		}
@@ -197,16 +204,22 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 			return
 		}
 		vault.mu.Lock()
-		data, err := vault.List()
+		var data any
+		var err error
+		if r.URL.Path == "/v1/vault-health" {
+			data, err = vault.Health()
+		} else {
+			data, err = vault.List()
+		}
 		vault.mu.Unlock()
 		if err != nil {
-			log.Printf("list vault: %v", err)
+			log.Printf("read vault: %v", err)
 			http.Error(w, "could not read the vault", http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(data); err != nil {
-			log.Printf("send bookmark list: %v", err)
+			log.Printf("send vault data: %v", err)
 		}
 	}
 }
