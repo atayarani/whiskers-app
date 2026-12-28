@@ -48,6 +48,7 @@ func main() {
 	live := flag.String("live-vault", "", "absolute path of an existing live Whiskers vault")
 	port := flag.Int("port", 0, "loopback port (0 selects a free port)")
 	tokenFile := flag.String("capture-token-file", "", "absolute path of a private capture token file")
+	desktopTokenFile := flag.String("desktop-token-file", "", "absolute path of a private desktop management token file")
 	snapshotVault := flag.String("snapshot-vault", "", "print one read-only snapshot of a compatible vault")
 	healthVault := flag.String("health-vault", "", "print one read-only report for the desktop helper")
 	flag.Parse()
@@ -82,13 +83,17 @@ func main() {
 		log.Fatal(err)
 	}
 	defer vault.Close()
-	token, err := captureToken(os.Getenv("WHISKERS_CAPTURE_TOKEN"), *tokenFile)
+	token, err := tokenFrom(os.Getenv("WHISKERS_CAPTURE_TOKEN"), *tokenFile, "WHISKERS_CAPTURE_TOKEN", "-capture-token-file")
 	if err != nil {
 		log.Fatal(err)
 	}
-	origin, desktopToken := os.Getenv("WHISKERS_CAPTURE_ORIGIN"), os.Getenv("WHISKERS_DESKTOP_TOKEN")
+	desktopToken, err := tokenFrom(os.Getenv("WHISKERS_DESKTOP_TOKEN"), *desktopTokenFile, "WHISKERS_DESKTOP_TOKEN", "-desktop-token-file")
+	if err != nil {
+		log.Fatal(err)
+	}
+	origin := os.Getenv("WHISKERS_CAPTURE_ORIGIN")
 	if desktopToken != "" && (!validCaptureToken(desktopToken) || desktopToken == token) {
-		log.Fatal("WHISKERS_DESKTOP_TOKEN must contain 64 hex characters and differ from the capture token")
+		log.Fatal("the desktop token must contain 64 hex characters and differ from the capture token")
 	}
 	if token != "" && !validCaptureToken(token) {
 		log.Fatal("capture token must contain 64 hex characters")

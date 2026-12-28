@@ -28,6 +28,7 @@ func TestBundledTarget(t *testing.T) {
 		{"test-target.json", `{"port":9877,"vault":"relative-vault"}`, 0},
 		{"live-target.json", `{"port":9876,"vault":"/vaults/sample vault"}`, 9876},
 		{"live-target.json", `{"port":9877,"vault":"/vaults/sample vault"}`, 0},
+		{"live-target.json", `{"port":9876,"vault":"/vaults/sample vault","tokenFile":"desktop-token"}`, 0},
 	} {
 		file := filepath.Join(contents, "Resources", tc.name)
 		if err := os.WriteFile(file, []byte(tc.body), 0600); err != nil {
@@ -41,8 +42,11 @@ func TestBundledTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(config, []byte(`{"port":9877,"vault":"/vaults/test"}`), 0600); err != nil {
+	if err := os.WriteFile(config, []byte(`{"port":9877,"vault":"/vaults/test","tokenFile":"/private/desktop-token"}`), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := bundledTarget(executable); err != nil || got.TokenFile != "/private/desktop-token" {
+		t.Fatalf("token file path: %+v, %v", got, err)
 	}
 	if err := os.WriteFile(filepath.Join(contents, "Resources", "live-target.json"), []byte(`{"port":9876,"vault":"/vaults/live"}`), 0600); err != nil {
 		t.Fatal(err)

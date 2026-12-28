@@ -1,8 +1,19 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 2 ]; then
-  printf 'Usage: sh %s --test|--live <absolute-vault>\n' "$0" >&2
+token_file=
+if [ "$#" -eq 4 ] && [ "$3" = --desktop-token-file ]; then
+  token_file=$4
+elif [ "$#" -ne 2 ]; then
+  printf 'Usage: sh %s --test|--live <absolute-vault> [--desktop-token-file <absolute-file>]\n' "$0" >&2
+  exit 1
+fi
+case "$token_file" in
+  ''|/*) ;;
+  *) printf 'Use an absolute token file path.\n' >&2; exit 1 ;;
+esac
+if [ -n "$token_file" ] && { [ ! -f "$token_file" ] || [ -L "$token_file" ]; }; then
+  printf 'Expected a regular token file.\n' >&2
   exit 1
 fi
 case "$1" in
@@ -57,6 +68,8 @@ config="$stage/target.plist"
 plutil -create xml1 "$config"
 plutil -insert port -integer "$port" "$config"
 plutil -insert vault -string "$vault" "$config"
+# Store only the path. The app reads the token at launch.
+if [ -n "$token_file" ]; then plutil -insert tokenFile -string "$token_file" "$config"; fi
 plutil -convert json -o "$contents/Resources/$mode-target.json" "$config"
 
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)

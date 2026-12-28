@@ -23,6 +23,7 @@ type BookmarkView struct {
 	base          string
 	vault         string
 	token         string
+	tokenErr      error
 	portable      *portableReader
 	bookmarkLink  atomic.Pointer[string]
 	checkingLinks atomic.Bool
@@ -109,6 +110,8 @@ func (v *BookmarkView) Status() DesktopStatus {
 	mode := "companion-read-only"
 	if v.CanFileCapture() {
 		mode = "companion-managed"
+	} else if v.tokenErr != nil {
+		mode = "companion-token-error"
 	}
 	return DesktopStatus{
 		Mode:      mode,

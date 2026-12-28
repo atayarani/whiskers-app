@@ -1,27 +1,22 @@
 package main
 
 import (
-	"errors"
-	"path/filepath"
-	"strings"
+	"fmt"
 
-	"github.com/atayarani/desktop-kit/companion"
+	"github.com/atayarani/whiskers/internal/token"
 )
 
-func captureToken(env, path string) (string, error) {
+// tokenFrom reads a token from the environment or a private file, but not both.
+func tokenFrom(env, path, variable, option string) (string, error) {
 	if path == "" {
 		return env, nil
 	}
-	if env != "" || !filepath.IsAbs(path) {
-		return "", errors.New("use an absolute -capture-token-file without WHISKERS_CAPTURE_TOKEN")
+	if env != "" {
+		return "", fmt.Errorf("use %s without %s", option, variable)
 	}
-	data, err := companion.ReadPrivateFile(path, 65)
+	value, err := token.ReadFile(path)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%s: %w", option, err)
 	}
-	token := strings.TrimSuffix(string(data), "\n")
-	if !validCaptureToken(token) {
-		return "", errors.New("capture token file must contain 64 hex characters")
-	}
-	return token, nil
+	return value, nil
 }

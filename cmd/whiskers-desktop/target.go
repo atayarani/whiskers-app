@@ -10,10 +10,12 @@ import (
 type desktopTarget struct {
 	Port  int    `json:"port"`
 	Vault string `json:"vault"`
+	// TokenFile is optional. The bundle contains only this path, never the token.
+	TokenFile string `json:"tokenFile"`
 }
 
 func (t desktopTarget) valid() bool {
-	return t.Port >= 1 && t.Port <= 65535 && filepath.IsAbs(t.Vault)
+	return t.Port >= 1 && t.Port <= 65535 && filepath.IsAbs(t.Vault) && (t.TokenFile == "" || filepath.IsAbs(t.TokenFile))
 }
 
 func bundledTarget(executable string) (desktopTarget, error) {

@@ -129,6 +129,7 @@ import { initEnrich } from "./enrich.mjs";
         portable: "Mode: Portable reader (read-only)",
         "companion-read-only": "Mode: Go companion (read-only)",
         "companion-managed": "Mode: Go companion (managed)",
+        "companion-token-error": "Mode: Go companion (read-only: the desktop token file is missing or not private)",
       };
       $("settings-mode").textContent = modes[info.mode] || `Mode: ${info.mode}`;
       $("settings-companion").textContent = info.companion

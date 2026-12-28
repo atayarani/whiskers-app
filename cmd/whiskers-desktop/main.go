@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/atayarani/whiskers/extension"
+	privatetoken "github.com/atayarani/whiskers/internal/token"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -31,6 +32,7 @@ func main() {
 	}
 	target, err := bundledTarget(executable)
 	var token string
+	var tokenErr error
 	var view *BookmarkView
 	macOSDir := filepath.Dir(executable)
 	contents := filepath.Dir(macOSDir)
@@ -39,7 +41,11 @@ func main() {
 	switch {
 	case err == nil:
 		if flag.NFlag() != 0 || flag.NArg() != 0 {
-			log.Fatal("the packaged app uses its read-only target and does not accept arguments")
+			log.Fatal("the packaged app uses its bundled target and does not accept arguments")
+		}
+		if target.TokenFile != "" {
+			// Browse without write access if the token is not usable. Settings shows the reason.
+			token, tokenErr = privatetoken.ReadFile(target.TokenFile)
 		}
 	case errors.Is(err, os.ErrNotExist) && portable && (flag.NFlag() != 0 || flag.NArg() != 0):
 		log.Fatal("the packaged app is read-only and does not accept arguments")
@@ -68,6 +74,7 @@ func main() {
 	title := "Whiskers"
 	if view == nil {
 		view = newBookmarkView("http://"+net.JoinHostPort("127.0.0.1", strconv.Itoa(target.Port)), filepath.Clean(target.Vault), token)
+		view.tokenErr = tokenErr
 		title += " — " + filepath.Base(target.Vault)
 	}
 	web, err := fs.Sub(frontend, "web")

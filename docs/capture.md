@@ -182,7 +182,7 @@ Restore requires the original collection and refuses to overwrite a file. Reload
 
 ## Add and file bookmarks in the desktop demo
 
-Use a managed companion and desktop session configured with `WHISKERS_DESKTOP_TOKEN` (on either `-test-vault` or `-live-vault`), as shown in [Trash and restore in the demo](#trash-and-restore-in-the-demo). Packaged Finder bundles and the Chrome capture token remain read-only for desktop management.
+Use a managed companion and desktop session configured with `WHISKERS_DESKTOP_TOKEN` (on either `-test-vault` or `-live-vault`), as shown in [Trash and restore in the demo](#trash-and-restore-in-the-demo). The portable DMG app and the Chrome capture token cannot use these controls. To use them in the installed app, see [Edit your own vault from the installed app](#edit-your-own-vault-from-the-installed-app).
 
 1. Add `tags: [{name: reference}]` to a new `tags.yaml` in the demo vault if it has no vocabulary file.
 2. Select **Add bookmark…** in the desktop sidebar.
@@ -194,6 +194,28 @@ Use a managed companion and desktop session configured with `WHISKERS_DESKTOP_TO
 8. Select **File bookmark**.
 
 A duplicate capture does not add a record. Filing does not add vocabulary. It preserves the capture metadata and private notes. If the capture has no notes marker, filing marks its old body as private. Reload after a conflict and review the current record before filing again.
+
+## Edit your own vault from the installed app
+
+Back up the vault first. The app and the companion read the same private token file.
+
+1. Create a new token. Do not reuse the capture token.
+
+   ```sh
+   (umask 077; openssl rand -hex 32 > "$HOME/.local/state/whiskers/desktop-token")
+   ```
+
+2. Add `-desktop-token-file` and the absolute path of that file to the companion arguments. For the LaunchAgent, add both values to `ProgramArguments`, and then load the service again.
+3. Move the prior app out of `~/Applications`, and then package the app with the same file.
+
+   ```sh
+   sh scripts/package-desktop.sh --live "$HOME/Whiskers Vault" \
+     --desktop-token-file "$HOME/.local/state/whiskers/desktop-token"
+   ```
+
+4. Open the app. **Settings** shows **Go companion (managed)**.
+
+To turn off editing, remove the companion option, delete the token file, and load the service again. The app then opens read-only.
 
 ## Edit a filed bookmark in the desktop demo
 
