@@ -8,6 +8,25 @@ import (
 	"github.com/atayarani/whiskers/internal/vault"
 )
 
+func (v *BookmarkView) CheckLinks(ctx context.Context) (vault.LinkReport, error) {
+	if !v.checkingLinks.CompareAndSwap(false, true) {
+		return vault.LinkReport{}, errors.New("a link check is already running")
+	}
+	defer v.checkingLinks.Store(false)
+	body, err := v.List(ctx)
+	if err != nil {
+		return vault.LinkReport{}, err
+	}
+	if body == nil {
+		return vault.LinkReport{}, errors.New("choose a vault before checking links")
+	}
+	var data vault.Snapshot
+	if err := json.Unmarshal(body, &data); err != nil {
+		return vault.LinkReport{}, err
+	}
+	return vault.CheckLinks(ctx, data)
+}
+
 func (v *BookmarkView) HealthReport(ctx context.Context) (vault.HealthReport, error) {
 	var report vault.HealthReport
 	var body []byte

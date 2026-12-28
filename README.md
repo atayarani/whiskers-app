@@ -179,12 +179,14 @@ Select **Queue approved bookmarks** to create the approved vocabulary and save t
 
 ## Check vault health
 
-Open **Vault health…** from the sidebar. Select **Refresh report** to read the current vault again. The report does not change files or check links online.
+Open **Vault health…** from the sidebar. Select **Refresh report** to read the current vault again. Opening or refreshing the report does not change files or check links online.
 
 - **Possible duplicates:** Compare active filed and inbox URLs without fragments or host case. Keep the query, path, and scheme.
 - **Missing descriptions and pending reviews:** Check active bookmarks in user collections for an empty managed description or a review flag.
 - **Unused and similar tags:** Check registered names and aliases against active filed tags. Flag similar registered names after you ignore case and separators. For names of four or more characters, also flag names one edit apart.
 - **Sparse or empty collections:** List user collections with fewer than three active bookmarks. Count nested collections separately.
+
+Select **Check links** to check saved public HTTP and HTTPS URLs outside Trash. The check sends GET requests without browser credentials and does not change files. It lists HTTP `404`, `410`, and `451` separately from access restrictions, rate limits, and transient failures. A site can respond differently in your browser. The check skips private addresses, URLs with credentials, and nonstandard ports. Select **Cancel link check** or close the report to stop the check.
 
 ## Import a Ghostty theme
 

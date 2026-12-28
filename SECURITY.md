@@ -4,12 +4,13 @@ Whiskers is a local macOS bookmark browser for a single-user, trusted computer. 
 
 ## Network and local access
 
-The portable Finder app reads the selected vault through a bundled helper that returns one snapshot and exits. It does not open a network listener. The following network rules apply when you start the companion separately.
+The portable Finder app reads the selected vault through a bundled helper that returns one snapshot and exits. It does not open a network listener. The companion listens only when you start it separately.
 
 - **Loopback only.** The companion listens only on `127.0.0.1` and rejects requests whose `Host` header does not match its listening address. This blocks DNS rebinding.
 - **Unauthenticated local reads.** `GET /bookmarks.json` and `GET /v1/vault-health` do not require tokens. Any local program that reaches `127.0.0.1:<port>` without an `Origin` header can read the active vault snapshot, including titles, URLs, tags, collections, and managed descriptions. The health report includes registered tag names and candidate records, but no private notes. Do not run Whiskers on a shared or untrusted host.
 - **Browser origin isolation.** Only `POST /v1/captures`, `GET /v1/captures/options`, and `POST /v1/captures/check` accept the configured `WHISKERS_CAPTURE_ORIGIN` (`chrome-extension://<32-char-id>`). These routes require the capture token. Suggestions contain collection and tag names only. The check accepts one URL in the request body and returns only whether that URL is already in the vault.
-- **Strict desktop client.** The desktop disables environment HTTP proxies, rejects redirects, caps snapshot responses at 8 MiB, and verifies that the companion serves the exact expected vault path. Its web view uses a strict Content Security Policy (`default-src 'self'`) and loads no remote assets.
+- **Strict desktop client.** The desktop disables environment HTTP proxies, rejects companion redirects, caps snapshot responses at 8 MiB, and verifies the expected vault path. The web view uses a strict Content Security Policy (`default-src 'self'`) and loads no remote assets.
+- **Explicit outbound link checks.** Only **Check links** sends requests to saved sites. Requests include the saved path and query, but no cookies, authorization headers, or referrer. The check disables proxies and verifies public addresses before it connects, including after redirects. It rejects private destinations, embedded credentials, and nonstandard ports.
 
 ## Write capabilities and tokens
 

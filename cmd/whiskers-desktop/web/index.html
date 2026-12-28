@@ -64,11 +64,17 @@
   <dialog id="health-dialog" class="write-dialog" aria-labelledby="health-heading">
     <form method="dialog">
       <h2 id="health-heading">Vault health</h2>
-      <p>This report does not change files or check links online.</p>
+      <p>This report does not change files.</p>
+      <p id="link-check-hint">Check links sends requests to saved public sites without browser credentials.</p>
       <p id="health-status" role="status"></p>
-      <div id="health-results" role="region" aria-label="Vault health results" tabindex="0"></div>
+      <p id="link-check-status" role="status"></p>
+      <div id="health-results" role="region" aria-label="Vault health results" tabindex="0">
+        <div id="link-check-results" hidden></div>
+        <div id="health-findings"></div>
+      </div>
       <div class="dialog-actions">
         <button id="refresh-health" type="button">Refresh report</button>
+        <button id="check-links" type="button" aria-describedby="link-check-hint">Check links</button>
         <button type="submit" autofocus>Close</button>
       </div>
     </form>
