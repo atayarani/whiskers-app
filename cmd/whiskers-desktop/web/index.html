@@ -17,6 +17,7 @@
       </header>
       <button id="choose-vault" type="button" hidden>Choose vault…</button>
       <button id="add-bookmark" type="button" hidden>Add bookmark…</button>
+      <button id="open-enrich" type="button" hidden>Enrich inbox…</button>
       <button id="open-review" type="button" hidden>Review queue…</button>
       <button id="manage-tags" type="button" hidden>Manage tags…</button>
       <button id="preview-raindrop" type="button" hidden>Preview Raindrop import…</button>
@@ -62,6 +63,20 @@
       <section class="bookmark-list" id="bookmark-list" aria-live="polite"></section>
     </main>
   </div>
+  <dialog id="enrich-dialog" class="write-dialog" aria-labelledby="enrich-heading">
+    <form id="enrich-form">
+      <h2 id="enrich-heading">Enrich inbox</h2>
+      <p>Extract page metadata and apply registered tag aliases, explicit domain rules, and collection boundaries. Preview writes nothing and never creates tags or collections.</p>
+      <label><input id="enrich-include-failed" type="checkbox"> Include failed captures (<code>_failed/fetch/</code>)</label>
+      <p id="enrich-status" role="status" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button id="enrich-preview" type="button">Extract and preview</button>
+        <button id="enrich-apply" type="button" disabled>Apply enrichment</button>
+        <button id="enrich-close" type="button">Close</button>
+      </div>
+      <div id="enrich-results" role="region" aria-label="Enrichment preview" tabindex="0"></div>
+    </form>
+  </dialog>
   <dialog id="review-dialog" class="write-dialog" aria-labelledby="review-heading">
     <form id="review-form">
       <h2 id="review-heading">Review queue</h2>

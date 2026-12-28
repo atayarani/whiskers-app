@@ -95,9 +95,9 @@ func writeDesktopResult(w http.ResponseWriter, result any, err error, status int
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, vault.ErrFilingOptions), errors.Is(err, vault.ErrEditTags), errors.Is(err, vault.ErrDuplicateURL), errors.Is(err, vault.ErrCollectionTrash):
 		http.Error(w, err.Error(), http.StatusConflict)
-	case errors.Is(err, vault.ErrTagInput), errors.Is(err, vault.ErrReviewDecision):
+	case errors.Is(err, vault.ErrTagInput), errors.Is(err, vault.ErrReviewDecision), errors.Is(err, vault.ErrEnrichInput):
 		http.Error(w, err.Error(), http.StatusBadRequest)
-	case errors.Is(err, vault.ErrTagConflict), errors.Is(err, vault.ErrTagRegistry), errors.Is(err, vault.ErrTagStale):
+	case errors.Is(err, vault.ErrTagConflict), errors.Is(err, vault.ErrTagRegistry), errors.Is(err, vault.ErrTagStale), errors.Is(err, vault.ErrDomainRules), errors.Is(err, vault.ErrSearchAllowlist):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, vault.ErrMoveConflict), errors.Is(err, fs.ErrExist), errors.Is(err, fs.ErrNotExist):
 		http.Error(w, "bookmark changed, destination exists, or collection is missing; reload before trying again", http.StatusConflict)

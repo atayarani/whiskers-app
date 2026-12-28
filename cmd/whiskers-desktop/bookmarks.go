@@ -13,6 +13,7 @@ import (
 	"time"
 
 	kitclient "github.com/atayarani/desktop-kit/client"
+	"github.com/atayarani/whiskers/internal/vault"
 )
 
 const maxBookmarkBytes = 8 << 20
@@ -26,6 +27,8 @@ type BookmarkView struct {
 	testMode      bool
 	bookmarkLink  atomic.Pointer[string]
 	checkingLinks atomic.Bool
+	enriching     atomic.Bool
+	previewEnrich func(context.Context, vault.EnrichQueue) ([]vault.EnrichPlanItem, error)
 }
 
 func newBookmarkView(base, vault, token string) *BookmarkView {

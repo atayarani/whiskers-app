@@ -199,6 +199,9 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 			case "/v1/desktop/review":
 				vault.handleReview(w, r, desktopToken)
 				return
+			case "/v1/desktop/enrich":
+				vault.handleEnrich(w, r, desktopToken)
+				return
 			}
 		}
 		if r.URL.Path != "/bookmarks.json" && r.URL.Path != "/v1/vault-health" {

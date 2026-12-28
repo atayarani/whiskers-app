@@ -1,0 +1,922 @@
+package vault
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	failedRootDir       = "_failed"
+	failedFetchDir      = "_failed/fetch"
+	searchAllowlistPath = "web_search_allowlist.yaml"
+)
+
+var (
+	ErrEnrichInput     = errors.New("provide valid enrichment fields")
+	ErrSearchAllowlist = errors.New("web_search_allowlist.yaml must be a regular YAML file with a valid hostname list")
+)
+
+type SearchConsent struct {
+	Allowed  bool   `json:"allowed"`
+	Source   string `json:"source"` // "frontmatter", "allowlist", "default"
+	Override *bool  `json:"override,omitempty"`
+}
+
+type EnrichQueueItem struct {
+	Path               string        `json:"path"`
+	SourceQueue        string        `json:"source_queue"` // "inbox" or "failed"
+	Revision           string        `json:"revision"`
+	URL                string        `json:"url"`
+	Title              string        `json:"title,omitempty"`
+	Captured           string        `json:"captured,omitempty"`
+	Source             string        `json:"source,omitempty"`
+	ImportedCollection string        `json:"imported_collection,omitempty"`
+	ImportedTags       []string      `json:"imported_tags,omitempty"`
+	SearchConsent      SearchConsent `json:"search_consent"`
+	ExistingFiledPath  string        `json:"existing_filed_path,omitempty"`
+	HasPrivateNotes    bool          `json:"has_private_notes,omitempty"`
+	FailureCount       int           `json:"failure_count,omitempty"`
+}
+
+type EnrichQueue struct {
+	Vault            string              `json:"vault"`
+	Items            []EnrichQueueItem   `json:"items"`
+	SkippedPaths     []string            `json:"skipped_paths"`
+	Vocab            ClassificationVocab `json:"vocab"`
+	RegistryRevision string              `json:"registry_revision"`
+}
+
+type EnrichPlanItem struct {
+	Item           EnrichQueueItem `json:"item"`
+	Meta           PageMetadata    `json:"meta"`
+	Classification Classification  `json:"classification"`
+	Action         string          `json:"action"` // "file", "defer", "fail", "duplicate"
+	ResultPath     string          `json:"result_path,omitempty"`
+	ApplyError     string          `json:"apply_error,omitempty"`
+}
+
+type EnrichApply struct {
+	Path             string   `json:"path"`
+	Revision         string   `json:"revision"`
+	RegistryRevision string   `json:"registry_revision,omitempty"`
+	Action           string   `json:"action"` // "file", "fail", "duplicate"
+	Collection       string   `json:"collection,omitempty"`
+	Title            string   `json:"title,omitempty"`
+	Description      string   `json:"description,omitempty"`
+	Tags             []string `json:"tags,omitempty"`
+	OGImage          string   `json:"og_image,omitempty"`
+	Author           string   `json:"author,omitempty"`
+	Published        string   `json:"published,omitempty"`
+	NeedsReview      bool     `json:"needs_review,omitempty"`
+	Confidence       *float64 `json:"confidence,omitempty"`
+	FailureReason    string   `json:"failure_reason,omitempty"`
+}
+
+type EnrichApplyResult struct {
+	Status       string `json:"status"`
+	Path         string `json:"path,omitempty"`
+	ExistingPath string `json:"existing_path,omitempty"`
+	NeedsReview  bool   `json:"needs_review,omitempty"`
+}
+
+type EnrichOptions struct {
+	IncludeFailed bool
+	DryRun        bool
+	Limit         int
+}
+
+type EnrichReport struct {
+	DryRun       bool             `json:"dry_run"`
+	Items        []EnrichPlanItem `json:"items"`
+	SkippedPaths []string         `json:"skipped_paths"`
+	Totals       map[string]int   `json:"totals"`
+}
+
+type captureFrontmatter struct {
+	URL                string       `yaml:"url"`
+	Title              string       `yaml:"title"`
+	Captured           string       `yaml:"captured"`
+	Source             string       `yaml:"source"`
+	ImportedCollection string       `yaml:"imported_collection"`
+	ImportedTags       bookmarkTags `yaml:"imported_tags"`
+	WebSearch          *bool        `yaml:"web_search"`
+	TrashedFrom        string       `yaml:"trashed_from"`
+	TrashedAt          string       `yaml:"trashed_at"`
+}
+
+func (v *Vault) readSearchAllowlist() (map[string]bool, error) {
+	info, err := v.Lstat(searchAllowlistPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]bool{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, ErrSearchAllowlist
+	}
+	raw, err := v.ReadFile(searchAllowlistPath)
+	if err != nil {
+		return nil, err
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return map[string]bool{}, nil
+	}
+	var doc yaml.Node
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	if decoder.Decode(&doc) != nil || decoder.Decode(new(yaml.Node)) != io.EOF || len(doc.Content) != 1 || reviewUnsupportedYAML(&doc) {
+		return nil, ErrSearchAllowlist
+	}
+	if doc.Content[0].Kind == yaml.ScalarNode && doc.Content[0].Tag == "!!null" {
+		return map[string]bool{}, nil
+	}
+	if doc.Content[0].Kind != yaml.SequenceNode {
+		return nil, ErrSearchAllowlist
+	}
+	var hosts []string
+	if err := doc.Decode(&hosts); err != nil {
+		return nil, ErrSearchAllowlist
+	}
+	allow := make(map[string]bool, len(hosts))
+	for _, h := range hosts {
+		host := normalizeBareHost(h)
+		if host == "" {
+			return nil, ErrSearchAllowlist
+		}
+		allow[host] = true
+	}
+	return allow, nil
+}
+
+func evaluateSearchConsent(rawURL string, override *bool, allowlist map[string]bool) SearchConsent {
+	if override != nil {
+		value := *override
+		return SearchConsent{Allowed: value, Source: "frontmatter", Override: &value}
+	}
+	if parsed, err := url.Parse(rawURL); err == nil {
+		if host := normalizeBareHost(parsed.Hostname()); host != "" && allowlist[host] {
+			return SearchConsent{Allowed: true, Source: "allowlist"}
+		}
+	}
+	return SearchConsent{Allowed: false, Source: "default"}
+}
+
+func parseCaptureRecord(raw []byte) (*yaml.Node, captureFrontmatter, string, error) {
+	_, header, _, body, _, ok := splitEditRecord(raw)
+	if !ok {
+		return nil, captureFrontmatter{}, "", ErrMoveConflict
+	}
+	var doc yaml.Node
+	var fm captureFrontmatter
+	if yaml.Unmarshal([]byte(header), &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode || reviewUnsupportedYAML(&doc) || doc.Decode(&fm) != nil {
+		return nil, captureFrontmatter{}, "", ErrMoveConflict
+	}
+	fm.URL = strings.TrimSpace(fm.URL)
+	if !validCaptureURL(fm.URL) {
+		return nil, captureFrontmatter{}, "", ErrInvalidCaptureURL
+	}
+	if fm.TrashedFrom != "" || fm.TrashedAt != "" {
+		return nil, captureFrontmatter{}, "", ErrMoveConflict
+	}
+	return &doc, fm, body, nil
+}
+
+// EnrichQueue reads pending inbox captures (and optionally _failed/fetch/ retries),
+// collection boundaries, tag registry, domain rules, and search consent without writing files
+// or exposing private notes.
+func (v *Vault) EnrichQueue(includeFailed bool) (EnrichQueue, error) {
+	data, err := v.List()
+	if err != nil {
+		return EnrichQueue{}, err
+	}
+	registryRaw, _, _, tags, err := v.readTagRegistry()
+	if err != nil {
+		return EnrichQueue{}, err
+	}
+	domainRules, err := v.readDomainRules()
+	if err != nil {
+		return EnrichQueue{}, err
+	}
+	allowlist, err := v.readSearchAllowlist()
+	if err != nil {
+		return EnrichQueue{}, err
+	}
+
+	boundaries := make([]CollectionBoundary, 0, len(data.Collections))
+	for _, c := range data.Collections {
+		if c.Kind != "user" {
+			continue
+		}
+		raw, err := v.collectionReadme(data, c.Name)
+		if err != nil {
+			continue
+		}
+		_, _, boundary := filingBoundary(string(raw))
+		boundaries = append(boundaries, CollectionBoundary{Name: c.Name, Boundary: boundary})
+	}
+
+	filedByURL := map[string]string{}
+	for _, b := range data.Bookmarks {
+		if b.Kind == "filed" && userCollection(data, b.Collection) {
+			if _, exists := filedByURL[b.URL]; !exists {
+				filedByURL[b.URL] = b.Path
+			}
+		}
+	}
+
+	queue := EnrichQueue{
+		Vault:            v.Name(),
+		Items:            []EnrichQueueItem{},
+		SkippedPaths:     []string{},
+		Vocab:            ClassificationVocab{Tags: tags, Collections: boundaries, DomainRules: domainRules},
+		RegistryRevision: Revision(registryRaw),
+	}
+
+	scanDir := func(dir, sourceQueue string, optional bool) error {
+		info, err := v.Lstat(dir)
+		if errors.Is(err, fs.ErrNotExist) && optional {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return ErrMoveConflict
+		}
+		entries, err := fs.ReadDir(v.FS(), dir)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if path.Ext(name) != ".md" || name == "README.md" || name == "CONTEXT.md" {
+				continue
+			}
+			rel := path.Join(dir, name)
+			if !entry.Type().IsRegular() {
+				queue.SkippedPaths = append(queue.SkippedPaths, rel)
+				continue
+			}
+			raw, err := v.ReadFile(rel)
+			if err != nil {
+				return err
+			}
+			_, fm, body, err := parseCaptureRecord(raw)
+			if err != nil {
+				queue.SkippedPaths = append(queue.SkippedPaths, rel)
+				continue
+			}
+			managed, private, marked := strings.Cut(body, notesMarker)
+			hasNotes := marked && strings.TrimSpace(private) != ""
+			if !marked && sourceQueue == "inbox" && strings.TrimSpace(body) != "" {
+				hasNotes = true
+			}
+			importedTags := slices.Clone([]string(fm.ImportedTags))
+			if importedTags == nil {
+				importedTags = []string{}
+			}
+			queue.Items = append(queue.Items, EnrichQueueItem{
+				Path:               rel,
+				SourceQueue:        sourceQueue,
+				Revision:           Revision(raw),
+				URL:                fm.URL,
+				Title:              fm.Title,
+				Captured:           fm.Captured,
+				Source:             fm.Source,
+				ImportedCollection: fm.ImportedCollection,
+				ImportedTags:       importedTags,
+				SearchConsent:      evaluateSearchConsent(fm.URL, fm.WebSearch, allowlist),
+				ExistingFiledPath:  filedByURL[fm.URL],
+				HasPrivateNotes:    hasNotes,
+				FailureCount:       strings.Count(managed, "## Fetch failed ("),
+			})
+		}
+		return nil
+	}
+
+	if err := scanDir("_inbox", "inbox", false); err != nil {
+		return EnrichQueue{}, err
+	}
+	if includeFailed {
+		if info, err := v.Lstat(failedRootDir); err == nil {
+			if !info.IsDir() {
+				return EnrichQueue{}, ErrMoveConflict
+			}
+			if err := scanDir(failedFetchDir, "failed", true); err != nil {
+				return EnrichQueue{}, err
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return EnrichQueue{}, err
+		}
+	}
+	slices.Sort(queue.SkippedPaths)
+	return queue, nil
+}
+
+// PreviewEnrichment fetches and classifies queued items without touching vault files.
+func PreviewEnrichment(ctx context.Context, queue EnrichQueue) ([]EnrichPlanItem, error) {
+	client := linkClient()
+	defer client.CloseIdleConnections()
+	return previewEnrichment(ctx, client, queue)
+}
+
+func previewEnrichment(ctx context.Context, client *http.Client, queue EnrichQueue) ([]EnrichPlanItem, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	plans := make([]EnrichPlanItem, len(queue.Items))
+	var fetchIndices []int
+	var targets []ExtractTarget
+	seenQueued := map[string]string{}
+	for i, item := range queue.Items {
+		plans[i].Item = item
+		if item.ExistingFiledPath != "" {
+			plans[i].Action = "duplicate"
+			plans[i].Meta = PageMetadata{URL: item.URL, Title: item.Title, Outcome: "duplicate"}
+			plans[i].Classification = Classification{
+				Action:  "duplicate",
+				Tags:    []string{},
+				Reasons: []string{"already filed at " + item.ExistingFiledPath},
+			}
+			continue
+		}
+		if earlier, exists := seenQueued[item.URL]; exists {
+			plans[i].Action = "defer"
+			plans[i].Meta = PageMetadata{URL: item.URL, Title: item.Title, Outcome: "duplicate"}
+			plans[i].Classification = Classification{
+				Action:      "defer",
+				Tags:        []string{},
+				NeedsReview: true,
+				Reasons:     []string{"duplicate of earlier queued capture " + earlier},
+			}
+			continue
+		}
+		seenQueued[item.URL] = item.Path
+		fetchIndices = append(fetchIndices, i)
+		targets = append(targets, ExtractTarget{URL: item.URL, CaptureTitle: item.Title})
+	}
+	extracted, err := fetchPageMetadataBatch(ctx, client, targets)
+	if err != nil {
+		return nil, err
+	}
+	for k, idx := range fetchIndices {
+		item := queue.Items[idx]
+		meta := extracted[k]
+		cls := ClassifyCapture(ClassifyInput{
+			Meta:               meta,
+			ImportedCollection: item.ImportedCollection,
+			ImportedTags:       item.ImportedTags,
+		}, queue.Vocab)
+		plans[idx].Meta = meta
+		plans[idx].Classification = cls
+		plans[idx].Action = cls.Action
+	}
+	return plans, nil
+}
+
+// PlanToApply converts a previewed plan item into an apply request.
+func PlanToApply(plan EnrichPlanItem, registryRevision string) (EnrichApply, bool) {
+	switch plan.Action {
+	case "file":
+		conf := plan.Classification.Confidence
+		return EnrichApply{
+			Path:             plan.Item.Path,
+			Revision:         plan.Item.Revision,
+			RegistryRevision: registryRevision,
+			Action:           "file",
+			Collection:       plan.Classification.Collection,
+			Title:            plan.Meta.Title,
+			Description:      plan.Meta.Description,
+			Tags:             plan.Classification.Tags,
+			OGImage:          plan.Meta.OG.Image,
+			Author:           plan.Meta.Author,
+			Published:        plan.Meta.Published,
+			NeedsReview:      plan.Classification.NeedsReview,
+			Confidence:       &conf,
+		}, true
+	case "fail":
+		reason := plan.Meta.Error
+		if reason == "" && len(plan.Classification.Reasons) > 0 {
+			reason = plan.Classification.Reasons[0]
+		}
+		if reason == "" {
+			reason = "fetch failed"
+		}
+		return EnrichApply{
+			Path:          plan.Item.Path,
+			Revision:      plan.Item.Revision,
+			Action:        "fail",
+			FailureReason: reason,
+		}, true
+	case "duplicate":
+		return EnrichApply{
+			Path:     plan.Item.Path,
+			Revision: plan.Item.Revision,
+			Action:   "duplicate",
+		}, true
+	default:
+		return EnrichApply{}, false
+	}
+}
+
+// Enrich reads queued captures, extracts metadata, classifies deterministically,
+// and optionally applies the results when DryRun is false.
+// The caller must serialize vault writes when DryRun is false.
+func (v *Vault) Enrich(ctx context.Context, opts EnrichOptions) (EnrichReport, error) {
+	client := linkClient()
+	defer client.CloseIdleConnections()
+	return v.enrichWithClient(ctx, client, opts)
+}
+
+func (v *Vault) enrichWithClient(ctx context.Context, client *http.Client, opts EnrichOptions) (EnrichReport, error) {
+	if opts.Limit < 0 {
+		return EnrichReport{}, ErrEnrichInput
+	}
+	queue, err := v.EnrichQueue(opts.IncludeFailed)
+	if err != nil {
+		return EnrichReport{}, err
+	}
+	if opts.Limit > 0 && len(queue.Items) > opts.Limit {
+		queue.Items = queue.Items[:opts.Limit]
+	}
+	plans, err := previewEnrichment(ctx, client, queue)
+	if err != nil {
+		return EnrichReport{}, err
+	}
+	totals := map[string]int{
+		"queued": len(plans), "filed": 0, "needs_review": 0, "deferred": 0, "failed": 0, "duplicates": 0, "errors": 0,
+	}
+	for i := range plans {
+		if opts.DryRun {
+			switch plans[i].Action {
+			case "file":
+				totals["filed"]++
+				if plans[i].Classification.NeedsReview {
+					totals["needs_review"]++
+				}
+			case "defer":
+				totals["deferred"]++
+			case "fail":
+				totals["failed"]++
+			case "duplicate":
+				totals["duplicates"]++
+			}
+			continue
+		}
+		req, ok := PlanToApply(plans[i], queue.RegistryRevision)
+		if !ok {
+			totals["deferred"]++
+			continue
+		}
+		res, applyErr := v.ApplyEnrichment(req)
+		if applyErr != nil {
+			plans[i].ApplyError = applyErr.Error()
+			totals["errors"]++
+			continue
+		}
+		plans[i].ResultPath = res.Path
+		switch res.Status {
+		case "filed":
+			totals["filed"]++
+			if res.NeedsReview {
+				totals["needs_review"]++
+			}
+		case "failed":
+			totals["failed"]++
+		case "duplicate":
+			totals["duplicates"]++
+		default:
+			totals["deferred"]++
+		}
+	}
+	return EnrichReport{
+		DryRun:       opts.DryRun,
+		Items:        plans,
+		SkippedPaths: queue.SkippedPaths,
+		Totals:       totals,
+	}, nil
+}
+
+// ApplyEnrichment writes one validated enrichment outcome under the caller's vault writer lock.
+// It never replaces the original saved URL, never creates vocabulary, never overwrites existing files,
+// and preserves unknown frontmatter and private notes below <!-- /llm-managed -->.
+func (v *Vault) ApplyEnrichment(req EnrichApply) (EnrichApplyResult, error) {
+	if !validCapturePath(req.Path) || len(req.Revision) != 64 {
+		return EnrichApplyResult{}, ErrMoveConflict
+	}
+	info, err := v.Lstat(req.Path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return EnrichApplyResult{}, ErrMoveConflict
+		}
+		return EnrichApplyResult{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return EnrichApplyResult{}, ErrMoveConflict
+	}
+	raw, err := v.ReadFile(req.Path)
+	if err != nil {
+		return EnrichApplyResult{}, err
+	}
+	if Revision(raw) != req.Revision {
+		return EnrichApplyResult{}, ErrMoveConflict
+	}
+	_, fm, _, err := parseCaptureRecord(raw)
+	if err != nil {
+		return EnrichApplyResult{}, err
+	}
+	data, err := v.List()
+	if err != nil {
+		return EnrichApplyResult{}, err
+	}
+
+	switch req.Action {
+	case "duplicate":
+		existing := v.findVerifiedFiledURL(data, fm.URL)
+		if existing == "" {
+			return EnrichApplyResult{}, ErrMoveConflict
+		}
+		if path.Dir(req.Path) == "_inbox" {
+			// Move redundant inbox capture to Trash rather than permanently deleting it.
+			if err := v.Trash(req.Path, req.Revision); err != nil {
+				return EnrichApplyResult{}, err
+			}
+			return EnrichApplyResult{
+				Status:       "duplicate",
+				Path:         path.Join("_trash", path.Base(req.Path)),
+				ExistingPath: existing,
+			}, nil
+		}
+		return EnrichApplyResult{
+			Status:       "duplicate",
+			Path:         req.Path,
+			ExistingPath: existing,
+		}, nil
+
+	case "fail":
+		reason := cleanSingleLine(req.FailureReason, 400)
+		if reason == "" {
+			return EnrichApplyResult{}, ErrEnrichInput
+		}
+		return v.recordFetchFailure(req.Path, req.Revision, reason, time.Now())
+
+	case "file":
+		return v.fileEnrichedCapture(data, req, fm)
+
+	default:
+		return EnrichApplyResult{}, ErrEnrichInput
+	}
+}
+
+func validCapturePath(p string) bool {
+	if !fs.ValidPath(p) || path.Ext(p) != ".md" {
+		return false
+	}
+	base := path.Base(p)
+	if base == "README.md" || base == "CONTEXT.md" {
+		return false
+	}
+	dir := path.Dir(p)
+	return dir == "_inbox" || dir == failedFetchDir
+}
+
+func (v *Vault) findVerifiedFiledURL(data Snapshot, rawURL string) string {
+	for _, b := range data.Bookmarks {
+		if b.Kind != "filed" || !userCollection(data, b.Collection) || b.URL != rawURL {
+			continue
+		}
+		raw, err := v.ReadFile(b.Path)
+		if err != nil {
+			continue
+		}
+		if _, fm, _, err := parseCaptureRecord(raw); err == nil && fm.URL == rawURL {
+			return b.Path
+		}
+	}
+	return ""
+}
+
+func (v *Vault) recordFetchFailure(srcPath, revision, reason string, when time.Time) (res EnrichApplyResult, err error) {
+	createdRoot := false
+	createdFetch := false
+	if err = v.Mkdir(failedRootDir, 0700); err == nil {
+		createdRoot = true
+	} else if !errors.Is(err, fs.ErrExist) {
+		return EnrichApplyResult{}, err
+	}
+	if info, statErr := v.Lstat(failedRootDir); statErr != nil || !info.IsDir() {
+		return EnrichApplyResult{}, ErrMoveConflict
+	}
+	if err = v.Mkdir(failedFetchDir, 0700); err == nil {
+		createdFetch = true
+	} else if !errors.Is(err, fs.ErrExist) {
+		if createdRoot {
+			_ = v.Remove(failedRootDir)
+		}
+		return EnrichApplyResult{}, err
+	}
+	if info, statErr := v.Lstat(failedFetchDir); statErr != nil || !info.IsDir() {
+		return EnrichApplyResult{}, ErrMoveConflict
+	}
+	defer func() {
+		if err != nil {
+			if createdFetch {
+				_ = v.Remove(failedFetchDir)
+			}
+			if createdRoot {
+				_ = v.Remove(failedRootDir)
+			}
+		}
+	}()
+
+	destination := path.Join(failedFetchDir, path.Base(srcPath))
+	err = v.moveFile(Bookmark{Path: srcPath, Revision: revision}, destination, func(current []byte) ([]byte, error) {
+		return appendFetchFailure(current, reason, when)
+	})
+	if err != nil {
+		return EnrichApplyResult{}, err
+	}
+	return EnrichApplyResult{Status: "failed", Path: destination}, nil
+}
+
+func appendFetchFailure(raw []byte, reason string, when time.Time) ([]byte, error) {
+	opening, header, closing, body, eol, ok := splitEditRecord(raw)
+	if !ok {
+		return nil, ErrMoveConflict
+	}
+	stamp := fmt.Sprintf("## Fetch failed (%s)%s%s%s%s", when.Format(time.RFC3339), eol, eol, reason, eol)
+	if !strings.HasSuffix(closing, "\n") {
+		closing = "---" + eol
+	}
+	if idx := strings.Index(body, notesMarker); idx >= 0 {
+		managed := strings.TrimRight(body[:idx], "\r\n")
+		tail := body[idx:]
+		var out strings.Builder
+		if managed == "" {
+			out.WriteString(eol)
+			out.WriteString(stamp)
+			out.WriteString(eol)
+		} else {
+			out.WriteString(managed)
+			out.WriteString(eol)
+			out.WriteString(eol)
+			out.WriteString(stamp)
+			out.WriteString(eol)
+		}
+		out.WriteString(tail)
+		return []byte(opening + header + closing + out.String()), nil
+	}
+	trimmed := strings.TrimSpace(body)
+	if trimmed == "" {
+		return []byte(opening + header + closing + eol + stamp), nil
+	}
+	if isFailureHistoryBody(body) {
+		existing := strings.TrimRight(body, "\r\n")
+		return []byte(opening + header + closing + existing + eol + eol + stamp), nil
+	}
+	// Preserve unmarked capture body verbatim below the notes marker.
+	return []byte(opening + header + closing + eol + stamp + eol + notesMarker + eol + body), nil
+}
+
+func isFailureHistoryBody(body string) bool {
+	trimmed := strings.TrimSpace(body)
+	return strings.HasPrefix(trimmed, "## Fetch failed (")
+}
+
+func (v *Vault) fileEnrichedCapture(data Snapshot, req EnrichApply, fm captureFrontmatter) (EnrichApplyResult, error) {
+	if _, err := v.collectionReadme(data, req.Collection); err != nil {
+		return EnrichApplyResult{}, ErrFilingOptions
+	}
+	if v.findVerifiedFiledURL(data, fm.URL) != "" {
+		return EnrichApplyResult{}, ErrDuplicateURL
+	}
+	registryRaw, _, _, registry, err := v.readTagRegistry()
+	if err != nil {
+		return EnrichApplyResult{}, err
+	}
+	if req.RegistryRevision != Revision(registryRaw) {
+		return EnrichApplyResult{}, ErrTagStale
+	}
+	tags := []string{}
+	for _, tag := range req.Tags {
+		if tagIndex(registry, tag) < 0 {
+			return EnrichApplyResult{}, ErrFilingOptions
+		}
+		if !slices.Contains(tags, tag) {
+			tags = append(tags, tag)
+		}
+	}
+	slices.Sort(tags)
+
+	title := cleanSingleLine(req.Title, 300)
+	if title == "" {
+		return EnrichApplyResult{}, ErrEnrichInput
+	}
+	if strings.Contains(req.Description, notesMarker) {
+		return EnrichApplyResult{}, ErrDescriptionMarker
+	}
+	desc := cleanSingleLine(req.Description, 500)
+	ogImage := strings.TrimSpace(req.OGImage)
+	if ogImage != "" && !validCaptureURL(ogImage) {
+		return EnrichApplyResult{}, ErrEnrichInput
+	}
+	author := cleanSingleLine(req.Author, 200)
+	published := cleanSingleLine(req.Published, 80)
+	if req.Confidence != nil && (*req.Confidence < 0 || *req.Confidence > 1) {
+		return EnrichApplyResult{}, ErrEnrichInput
+	}
+
+	destination, err := v.chooseFiledPath(req.Collection, title, fm.URL)
+	if err != nil {
+		return EnrichApplyResult{}, err
+	}
+
+	now := time.Now().Format(time.RFC3339)
+	fromFailed := path.Dir(req.Path) == failedFetchDir
+	err = v.moveFile(Bookmark{Path: req.Path, Revision: req.Revision}, destination, func(current []byte) ([]byte, error) {
+		if _, err := v.collectionReadme(data, req.Collection); err != nil {
+			return nil, ErrFilingOptions
+		}
+		curRegRaw, _, _, _, err := v.readTagRegistry()
+		if err != nil {
+			return nil, err
+		}
+		if req.RegistryRevision != Revision(curRegRaw) {
+			return nil, ErrTagStale
+		}
+		return buildEnrichedRecord(current, title, desc, tags, ogImage, author, published, now, req.NeedsReview, req.Confidence, fromFailed)
+	})
+	if err != nil {
+		return EnrichApplyResult{}, err
+	}
+	return EnrichApplyResult{Status: "filed", Path: destination, NeedsReview: req.NeedsReview}, nil
+}
+
+func (v *Vault) chooseFiledPath(collection, title, rawURL string) (string, error) {
+	slug := slugifyTitle(title)
+	digest := sha1.Sum([]byte(rawURL))
+	if slug == "" {
+		slug = fmt.Sprintf("%x", digest[:6])
+	}
+	candidates := []string{
+		path.Join(collection, slug+".md"),
+		path.Join(collection, fmt.Sprintf("%s-%x.md", slug, digest[:3])),
+	}
+	for i := 2; i <= 100; i++ {
+		candidates = append(candidates, path.Join(collection, fmt.Sprintf("%s-%x-%d.md", slug, digest[:3], i)))
+	}
+	for _, candidate := range candidates {
+		if _, err := v.Lstat(candidate); errors.Is(err, fs.ErrNotExist) {
+			return candidate, nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	return "", ErrMoveConflict
+}
+
+func slugifyTitle(title string) string {
+	slug := strings.Join(strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	}), "-")
+	if len(slug) > 80 {
+		slug = slug[:80]
+	}
+	return strings.Trim(slug, "-")
+}
+
+func buildEnrichedRecord(raw []byte, title, desc string, tags []string, ogImage, author, published, enrichedAt string, needsReview bool, confidence *float64, fromFailed bool) ([]byte, error) {
+	opening, header, closing, body, eol, ok := splitEditRecord(raw)
+	if !ok {
+		return nil, ErrMoveConflict
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal([]byte(header), &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode || reviewUnsupportedYAML(&doc) {
+		return nil, ErrMoveConflict
+	}
+	mapping := doc.Content[0]
+	set := func(key string, value any) error {
+		var n yaml.Node
+		if err := n.Encode(value); err != nil {
+			return err
+		}
+		if key == "tags" {
+			n.Style = yaml.FlowStyle
+		}
+		for i := 0; i < len(mapping.Content); i += 2 {
+			if mapping.Content[i].Value == key {
+				old := mapping.Content[i+1]
+				n.HeadComment, n.LineComment, n.FootComment = old.HeadComment, old.LineComment, old.FootComment
+				mapping.Content[i+1] = &n
+				return nil
+			}
+		}
+		mapping.Content = append(mapping.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, &n)
+		return nil
+	}
+	hasKey := func(key string) bool {
+		return yamlField(mapping, key) != nil
+	}
+	remove := func(key string) {
+		for i := 0; i < len(mapping.Content); i += 2 {
+			if mapping.Content[i].Value == key {
+				mapping.Content = append(mapping.Content[:i], mapping.Content[i+2:]...)
+				return
+			}
+		}
+	}
+
+	// Never touch the saved url field. Preserve unknown metadata, comments, and web_search.
+	if err := set("title", title); err != nil {
+		return nil, err
+	}
+	if err := set("tags", tags); err != nil {
+		return nil, err
+	}
+	if !hasKey("captured") {
+		if err := set("captured", enrichedAt); err != nil {
+			return nil, err
+		}
+	}
+	if err := set("enriched", enrichedAt); err != nil {
+		return nil, err
+	}
+	if !hasKey("status") {
+		if err := set("status", "active"); err != nil {
+			return nil, err
+		}
+	}
+	if !hasKey("source") {
+		if err := set("source", "cli"); err != nil {
+			return nil, err
+		}
+	}
+	if ogImage != "" {
+		if err := set("og_image", ogImage); err != nil {
+			return nil, err
+		}
+	}
+	if author != "" {
+		if err := set("author", author); err != nil {
+			return nil, err
+		}
+	}
+	if published != "" {
+		if err := set("published", published); err != nil {
+			return nil, err
+		}
+	}
+	if needsReview {
+		if err := set("needs_review", true); err != nil {
+			return nil, err
+		}
+		if confidence != nil {
+			if err := set("confidence", *confidence); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		remove("needs_review")
+		remove("confidence")
+	}
+	remove("imported_tags")
+	remove("imported_collection")
+	remove("blurb")
+
+	encoded, err := yaml.Marshal(&doc)
+	if err != nil {
+		return nil, err
+	}
+	newHeader := strings.ReplaceAll(string(encoded), "\n", eol)
+	if !strings.HasSuffix(closing, "\n") {
+		closing = "---" + eol
+	}
+
+	// Build managed description while preserving private notes byte-for-byte.
+	var managedPrefix string
+	if desc != "" {
+		managedPrefix = eol + desc + eol + eol
+	}
+	if idx := strings.Index(body, notesMarker); idx >= 0 {
+		tail := body[idx:]
+		return []byte(opening + newHeader + closing + managedPrefix + tail), nil
+	}
+	if strings.TrimSpace(body) == "" || (fromFailed && isFailureHistoryBody(body)) {
+		return []byte(opening + newHeader + closing + managedPrefix + notesMarker + eol), nil
+	}
+	// Unmarked body in capture: preserve verbatim below the notes marker.
+	return []byte(opening + newHeader + closing + managedPrefix + notesMarker + eol + body), nil
+}

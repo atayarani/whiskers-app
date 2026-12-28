@@ -165,7 +165,7 @@ body {
 
 #refresh:hover { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
 
-#add-bookmark, #manage-tags, #preview-raindrop, #open-health, #open-review { margin: 8px 12px 0; }
+#add-bookmark, #open-enrich, #manage-tags, #preview-raindrop, #open-health, #open-review { margin: 8px 12px 0; }
 
 #capture-dialog, #filing-dialog, #edit-dialog, .write-dialog {
   width: min(28rem, 90vw);
@@ -176,7 +176,7 @@ body {
 }
 dialog form { display: grid; gap: 8px; }
 dialog :is(h2, p) { margin: 0; overflow-wrap: anywhere; }
-dialog :is(input, select, textarea, button), #add-bookmark, #manage-tags, #preview-raindrop, #open-health, #open-review, #collection-controls button {
+dialog :is(input, select, textarea, button), #add-bookmark, #open-enrich, #manage-tags, #preview-raindrop, #open-health, #open-review, #collection-controls button {
   color: var(--fg);
   background: var(--chip-bg);
   border: 1px solid var(--border);
@@ -196,7 +196,7 @@ dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; 
 :is(#merge-results, #tag-results) { max-height: 45vh; overflow: auto; overflow-wrap: anywhere; }
 :is(#merge-results, #tag-results) h3 { margin: 0; }
 :is(#merge-results, #tag-results) h3 + h3 { margin-top: 8px; }
-#health-dialog, #raindrop-dialog { width: min(46rem, 90vw); }
+#health-dialog, #raindrop-dialog, #enrich-dialog { width: min(46rem, 90vw); }
 #health-results { max-height: 57vh; overflow: auto; overflow-wrap: anywhere; }
 #health-results h3, #health-results ul { margin: 4px 0; }
 #health-results li { white-space: pre-line; }
@@ -833,3 +833,7 @@ main {
 #review-details { overflow-wrap: anywhere; }
 #review-tags label { display: block; }
 #review-dialog .dialog-actions { flex-wrap: wrap; }
+#enrich-dialog { max-height: 90vh; overflow: auto; }
+#enrich-results { overflow-wrap: anywhere; }
+#enrich-results li { margin: 0 0 12px; padding: 8px; border: 1px solid var(--border); border-radius: 4px; }
+#enrich-results p { margin: 2px 0; }

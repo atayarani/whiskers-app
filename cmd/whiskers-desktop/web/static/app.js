@@ -4,6 +4,7 @@ import "./tag-manager.mjs";
 import { initRaindropPreview } from "./raindrop.mjs";
 import { initHealthCorrections } from "./health.mjs";
 import { initReviewQueue } from "./review.mjs";
+import { initEnrich } from "./enrich.mjs";
 
 /* bm web ui — vanilla JS. No framework, no build step.
  * Single IIFE; module-scope `state` holds everything. */
@@ -561,6 +562,7 @@ import { initReviewQueue } from "./review.mjs";
   initRaindropPreview(() => state.canFileCapture, loadData);
   initHealthCorrections(() => state.canFileCapture, loadData);
   initReviewQueue(loadData);
+  initEnrich(loadData);
 
   els.sortToggle.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-sort]");
@@ -1110,6 +1112,7 @@ import { initReviewQueue } from "./review.mjs";
         await Call.ByName("main.BookmarkView.FilingOptions");
         state.canFileCapture = true;
         els.addBookmark.hidden = false;
+        $("open-enrich").hidden = false;
         $("manage-tags").hidden = false;
         $("open-review").hidden = false;
       } catch (error) {

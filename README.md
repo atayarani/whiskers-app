@@ -198,6 +198,14 @@ Choose a review action and confirm it before you apply it. You can accept select
 
 Create a proposed tag with **Manage tags** before you accept it. Create a new collection separately before you select it. These actions require separate approval. The review queue does not create vocabulary. It rejects stale bookmark revisions and destination collisions.
 
+## Enrich inbox bookmarks
+
+In a managed test vault, open **Enrich inbox…** to preview deterministic metadata extraction and classification without an AI model or third-party search. Select **Extract and preview** to fetch queued `_inbox/` pages under the same public-address network rules as **Check links**. Preview does not write files.
+
+Whiskers extracts `<title>`, `<meta name="description">`, Open Graph fields, JSON-LD author and publication metadata, and `<link rel="canonical">` hints. It keeps the saved URL unchanged and falls back to the capture title when a page is sparse or blocked. It applies registered tag aliases from `tags.yaml`, optional exact-host rules from `domain_rules.yaml`, and existing collection boundaries. Ambiguous captures remain in `_inbox/` for human review, and sparse or blocked filings are marked `needs_review: true`. Enrichment never creates tags or collections.
+
+Select **Apply enrichment** to file matched captures, move redundant `_inbox/` duplicates reversibly to `_trash/`, and route unreachable captures to `_failed/fetch/` with appended failure timestamps. Enable **Include failed captures** before previewing to explicitly retry `_failed/fetch/` records. Filing and failure updates preserve `web_search` consent frontmatter, unknown frontmatter, and private notes below `<!-- /llm-managed -->`.
+
 ## Import a Ghostty theme
 
 Open **Appearance** in the desktop sidebar or the Chrome extension popup. Select **Import Ghostty theme** and choose a Ghostty theme file, including one without an extension.
