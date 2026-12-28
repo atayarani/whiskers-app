@@ -190,6 +190,14 @@ Select **Check links** to check saved public HTTP and HTTPS URLs outside Trash. 
 
 In a managed test vault, select **Preview move…** next to an active filed bookmark with a confirmed HTTP `404`, `410`, or `451`. The preview shows the source, the destination in `_broken/`, and changes to `status` and `broken_at`. Select **Confirm move** to apply the correction. The move preserves the bookmark body and rejects stale previews and filename collisions. Other health findings do not propose automatic edits.
 
+## Review pending bookmarks
+
+In a managed test vault, open **Review queue…** to review filed bookmarks marked `needs_review: true`. Select **Skip** to leave a bookmark unchanged. Skipped bookmarks return when you reopen the queue.
+
+Choose a review action and confirm it before you apply it. You can accept selected proposed tags, reject proposals, choose an existing collection, or confirm the current placement. Accepting selected tags rejects the other proposed tags. Resolve a proposed collection before you accept tags. Low-confidence bookmarks remain pending until you confirm their placement.
+
+Create a proposed tag with **Manage tags** before you accept it. Create a new collection separately before you select it. These actions require separate approval. The review queue does not create vocabulary. It rejects stale bookmark revisions and destination collisions.
+
 ## Import a Ghostty theme
 
 Open **Appearance** in the desktop sidebar or the Chrome extension popup. Select **Import Ghostty theme** and choose a Ghostty theme file, including one without an extension.

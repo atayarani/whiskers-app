@@ -17,6 +17,7 @@
       </header>
       <button id="choose-vault" type="button" hidden>Choose vault…</button>
       <button id="add-bookmark" type="button" hidden>Add bookmark…</button>
+      <button id="open-review" type="button" hidden>Review queue…</button>
       <button id="manage-tags" type="button" hidden>Manage tags…</button>
       <button id="preview-raindrop" type="button" hidden>Preview Raindrop import…</button>
       <button id="open-health" type="button" hidden>Vault health…</button>
@@ -61,6 +62,29 @@
       <section class="bookmark-list" id="bookmark-list" aria-live="polite"></section>
     </main>
   </div>
+  <dialog id="review-dialog" class="write-dialog" aria-labelledby="review-heading">
+    <form id="review-form">
+      <h2 id="review-heading">Review queue</h2>
+      <p id="review-status" role="status" aria-live="polite"></p>
+      <fieldset id="review-fields" disabled>
+        <div id="review-details"></div>
+        <fieldset id="review-tags"><legend>Approve proposed tags</legend></fieldset>
+        <p id="review-unknown"></p>
+        <label for="review-placement">Choose an existing collection for placement</label>
+        <select id="review-placement"></select>
+        <label><input id="review-confirm" type="checkbox" required> I confirm the selected action.</label>
+        <p>Accepting tags rejects all unselected proposed tags. Rejecting proposals rejects all proposed tags and the proposed collection.</p>
+        <div class="dialog-actions">
+          <button id="review-place" type="submit" value="place-collection">Use selected collection</button>
+          <button id="review-accept" type="submit" value="accept-tags">Accept selected tags</button>
+          <button id="review-reject" type="submit" value="reject-proposals">Reject proposals</button>
+          <button id="review-confirm-placement" type="submit" value="confirm-placement">Confirm current placement</button>
+          <button id="review-skip" type="button">Skip</button>
+        </div>
+      </fieldset>
+      <div class="dialog-actions"><button id="review-close" type="button">Close</button></div>
+    </form>
+  </dialog>
   <dialog id="health-dialog" class="write-dialog" aria-labelledby="health-heading">
     <form method="dialog">
       <h2 id="health-heading">Vault health</h2>

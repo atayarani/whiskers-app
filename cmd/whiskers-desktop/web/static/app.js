@@ -3,6 +3,7 @@ import { bookmarkChanges } from "./edit-draft.mjs";
 import "./tag-manager.mjs";
 import { initRaindropPreview } from "./raindrop.mjs";
 import { initHealthCorrections } from "./health.mjs";
+import { initReviewQueue } from "./review.mjs";
 
 /* bm web ui — vanilla JS. No framework, no build step.
  * Single IIFE; module-scope `state` holds everything. */
@@ -559,6 +560,7 @@ import { initHealthCorrections } from "./health.mjs";
 
   initRaindropPreview(() => state.canFileCapture, loadData);
   initHealthCorrections(() => state.canFileCapture, loadData);
+  initReviewQueue(loadData);
 
   els.sortToggle.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-sort]");
@@ -1109,6 +1111,7 @@ import { initHealthCorrections } from "./health.mjs";
         state.canFileCapture = true;
         els.addBookmark.hidden = false;
         $("manage-tags").hidden = false;
+        $("open-review").hidden = false;
       } catch (error) {
         report(error.message);
       }

@@ -165,7 +165,7 @@ body {
 
 #refresh:hover { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
 
-#add-bookmark, #manage-tags, #preview-raindrop, #open-health { margin: 8px 12px 0; }
+#add-bookmark, #manage-tags, #preview-raindrop, #open-health, #open-review { margin: 8px 12px 0; }
 
 #capture-dialog, #filing-dialog, #edit-dialog, .write-dialog {
   width: min(28rem, 90vw);
@@ -176,7 +176,7 @@ body {
 }
 dialog form { display: grid; gap: 8px; }
 dialog :is(h2, p) { margin: 0; overflow-wrap: anywhere; }
-dialog :is(input, select, textarea, button), #add-bookmark, #manage-tags, #preview-raindrop, #open-health, #collection-controls button {
+dialog :is(input, select, textarea, button), #add-bookmark, #manage-tags, #preview-raindrop, #open-health, #open-review, #collection-controls button {
   color: var(--fg);
   background: var(--chip-bg);
   border: 1px solid var(--border);
@@ -828,3 +828,8 @@ main {
 }
 
 .loading.show { opacity: 1; pointer-events: auto; }
+
+#review-dialog { width: min(40rem, 90vw); max-height: 90vh; overflow: auto; }
+#review-details { overflow-wrap: anywhere; }
+#review-tags label { display: block; }
+#review-dialog .dialog-actions { flex-wrap: wrap; }

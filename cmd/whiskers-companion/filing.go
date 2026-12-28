@@ -95,7 +95,7 @@ func writeDesktopResult(w http.ResponseWriter, result any, err error, status int
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, vault.ErrFilingOptions), errors.Is(err, vault.ErrEditTags), errors.Is(err, vault.ErrDuplicateURL), errors.Is(err, vault.ErrCollectionTrash):
 		http.Error(w, err.Error(), http.StatusConflict)
-	case errors.Is(err, vault.ErrTagInput):
+	case errors.Is(err, vault.ErrTagInput), errors.Is(err, vault.ErrReviewDecision):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, vault.ErrTagConflict), errors.Is(err, vault.ErrTagRegistry), errors.Is(err, vault.ErrTagStale):
 		http.Error(w, err.Error(), http.StatusConflict)
