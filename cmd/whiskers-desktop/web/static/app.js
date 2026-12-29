@@ -600,8 +600,7 @@ import { initHistory } from "./history.mjs";
   // 's' anywhere outside an input also toggles
   document.addEventListener("keydown", (e) => {
     if (e.key === "s" && !e.metaKey && !e.ctrlKey && !e.altKey
-        && !(e.target instanceof HTMLInputElement)
-        && !(e.target instanceof HTMLTextAreaElement)) {
+        && !e.target.closest?.("input, textarea, select, dialog")) {
       toggleSidebar();
     }
   });

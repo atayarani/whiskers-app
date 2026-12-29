@@ -206,15 +206,39 @@ Select **Open** to view a saved page in your browser. When you file an inbox boo
 
 In a managed companion session, open **Enrich inbox…** to preview deterministic metadata extraction and classification without an AI model or third-party search. Select **Extract and preview** to fetch queued `_inbox/` pages under the same public-address network rules as **Check links**. Preview does not write files.
 
-Whiskers extracts `<title>`, `<meta name="description">`, Open Graph fields, JSON-LD author and publication metadata, and `<link rel="canonical">` hints. It keeps the saved URL unchanged and falls back to the capture title when a page is sparse or blocked. It removes platform text from titles and descriptions, such as follower counts, site names, and email addresses. It marks Instagram profiles, posts, and reels, and shows the creator profile of a post without changing the saved URL.
+Whiskers extracts `<title>`, `<meta name="description">`, Open Graph fields, JSON-LD author and publication metadata, and `<link rel="canonical">` hints. It keeps the saved URL unchanged and falls back to the capture title when a page is sparse or blocked. It removes platform text from titles and descriptions, such as follower counts, site names, and email addresses. For a home page, it keeps the name of the site and removes the slogan. It marks Instagram profiles, posts, and reels, and shows the creator profile of a post without changing the saved URL.
 
 To classify a page, Whiskers applies registered tag aliases from `tags.yaml` and optional exact-host rules from `domain_rules.yaml`. It then learns from your filed bookmarks: the most similar ones, and the collection that already holds most of a site's bookmarks. The preview says why it suggests a collection, how strong the evidence is, and which other collections are possible. A bio or caption does not add tags, because it lists interests.
 
+If an imported folder has the same name as the heading of a collection README, Whiskers suggests that collection. It leaves out an imported tag that names another site, such as `imdb`, when most bookmarks with that tag are on that site. On a home page, it changes an imported tag such as `creators` to `creator-platform` if you have that tag.
+
 Only a domain rule or an exact imported collection path files a complete page without review. Every other suggestion is marked `needs_review: true`, and so are sparse and blocked pages. Captures without a clear suggestion remain in `_inbox/`. In a library with fewer than 50 reviewed filings, words shared with a collection boundary can also suggest a collection. Imported tags that are not registered become proposed tags for the review queue. Enrichment never creates tags or collections.
 
-Before you apply, you can change the title, description, tags, and collection of each capture. You can also place a capture that has no suggestion. Clear **Apply** to leave a capture unchanged. A placement stays flagged for review until you select **I checked this placement**, which choosing a collection selects for you. For a post, you can save the creator profile instead. Whiskers then keeps the post address in `captured_url`. Unfinished choices stay on your computer, also after a restart. Whiskers drops them if the capture changes.
+Before you apply, you can change the title, description, tags, and collection of each capture. You can also place a capture that has no suggestion. Clear **Select** to leave a capture unchanged. A placement stays flagged for review until you select **I checked the collection and tags**, which choosing a collection selects for you. Whiskers then adds no review flag. It keeps imported tags and folder names that you did not use as `imported_tags` and `imported_collection`. For a post, you can save the creator profile instead. Whiskers then keeps the post address in `captured_url`. Unfinished choices stay on your computer, also after a restart. Whiskers drops them if the capture changes.
 
-Select **Apply selected** to file those captures, move redundant `_inbox/` duplicates reversibly to `_trash/`, and route unreachable captures to `_failed/fetch/` with appended failure timestamps. Enable **Include failed captures** before previewing to explicitly retry `_failed/fetch/` records. Filing and failure updates preserve `web_search` consent frontmatter, unknown frontmatter, and private notes below `<!-- /llm-managed -->`.
+Select **Apply selected** to file those captures, move redundant `_inbox/` duplicates reversibly to `_trash/`, and route unreachable captures to `_failed/fetch/` with appended failure timestamps. Enable **Include failed captures** before previewing to retry all `_failed/fetch/` records. Filing and failure updates preserve `web_search` consent frontmatter, unknown frontmatter, and private notes below `<!-- /llm-managed -->`.
+
+### Resolve failed captures
+
+Select **Show failed captures** to list the records in `_failed/fetch/` with the last recorded reason. This does not send a request. You can show one kind of failure:
+
+| Kind | Meaning |
+|---|---|
+| Page removed | The site answered 404, 410, or 451 |
+| Site no longer exists | The host name was not found |
+| Site blocks automated requests | The site answered 403 or 405 |
+| Needs sign-in | The site answered 401 or 407 |
+| Private network address | Whiskers does not fetch private addresses |
+| Blocked by a DNS filter | Your DNS service answers `0.0.0.0` for this site |
+| Temporary problem | A timeout, a rate limit, or a server error. A later retry can work |
+
+Select the captures that you want to change:
+
+- **Retry selected** reads only those pages again. It writes nothing.
+- **File in a collection** files a capture without its page. Whiskers suggests a title from the address. Correct it before you apply.
+- **Move to Trash** keeps the record in `_trash/`. If you restore it, it returns to `_inbox/`.
+
+**Apply selected** changes only the selected captures that you can see. **Undo** reverses the whole run.
 
 ## Import a Ghostty theme
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/atayarani/whiskers/internal/vault"
@@ -13,7 +14,9 @@ import (
 
 type EnrichPreviewItem struct {
 	vault.EnrichPlanItem
-	Apply *vault.EnrichApply `json:"apply,omitempty"`
+	Apply       *vault.EnrichApply `json:"apply,omitempty"`
+	Manual      *vault.EnrichApply `json:"manual,omitempty"` // filing draft for a page that failed
+	FailureKind string             `json:"failure_kind,omitempty"`
 }
 
 type EnrichPreviewResponse struct {
@@ -25,9 +28,30 @@ type EnrichPreviewResponse struct {
 	Tags             []string            `json:"tags"`
 }
 
+// ListFailed shows the failure records with their recorded reasons. It makes no request to a page.
+func (v *BookmarkView) ListFailed(ctx context.Context) (EnrichPreviewResponse, error) {
+	return v.planEnrich(ctx, true, nil, func(_ context.Context, queue vault.EnrichQueue) ([]vault.EnrichPlanItem, error) {
+		plans, err := vault.PlanFailed(queue)
+		for i := range plans {
+			if plans[i].Action == "fail" {
+				plans[i].Action = "failed" // recorded earlier, not tried now
+			}
+		}
+		return plans, err
+	})
+}
+
 // PreviewEnrich fetches the enrichment queue from the companion and extracts/classifies
-// pages without writing any vault files.
-func (v *BookmarkView) PreviewEnrich(ctx context.Context, includeFailed bool) (EnrichPreviewResponse, error) {
+// pages without writing any vault files. With paths, it reads only those captures.
+func (v *BookmarkView) PreviewEnrich(ctx context.Context, includeFailed bool, paths []string) (EnrichPreviewResponse, error) {
+	previewFn := v.previewEnrich
+	if previewFn == nil {
+		previewFn = vault.PreviewEnrichment
+	}
+	return v.planEnrich(ctx, includeFailed, paths, previewFn)
+}
+
+func (v *BookmarkView) planEnrich(ctx context.Context, includeFailed bool, paths []string, planFn func(context.Context, vault.EnrichQueue) ([]vault.EnrichPlanItem, error)) (EnrichPreviewResponse, error) {
 	if !v.CanFileCapture() {
 		return EnrichPreviewResponse{}, errors.New("desktop enrichment requires a managed companion")
 	}
@@ -48,11 +72,10 @@ func (v *BookmarkView) PreviewEnrich(ctx context.Context, includeFailed bool) (E
 	if queue.Vault != v.vault {
 		return EnrichPreviewResponse{}, errors.New("the enrichment queue does not serve the expected vault")
 	}
-	previewFn := v.previewEnrich
-	if previewFn == nil {
-		previewFn = vault.PreviewEnrichment
+	if len(paths) > 0 {
+		queue.Items = slices.DeleteFunc(queue.Items, func(item vault.EnrichQueueItem) bool { return !slices.Contains(paths, item.Path) })
 	}
-	plans, err := previewFn(ctx, queue)
+	plans, err := planFn(ctx, queue)
 	if err != nil {
 		return EnrichPreviewResponse{}, err
 	}
@@ -61,6 +84,16 @@ func (v *BookmarkView) PreviewEnrich(ctx context.Context, includeFailed bool) (E
 		item := EnrichPreviewItem{EnrichPlanItem: plan}
 		if req, ok := vault.PlanDraft(plan, queue.RegistryRevision); ok {
 			item.Apply = &req
+		} else if plan.Action == "defer" {
+			// A second capture of a queued address cannot be filed, but the user can remove it.
+			item.Apply = &vault.EnrichApply{Path: plan.Item.Path, Revision: plan.Item.Revision, Action: "trash"}
+		}
+		if plan.Action == "fail" || plan.Action == "failed" {
+			draft := vault.ManualDraft(plan, queue.RegistryRevision)
+			item.Manual, item.FailureKind = &draft, vault.FailureKind(plan.Meta.Error)
+			if plan.Action == "failed" {
+				item.Apply = &draft
+			}
 		}
 		items[i] = item
 	}

@@ -69,14 +69,17 @@
   <dialog id="enrich-dialog" class="write-dialog" aria-labelledby="enrich-heading">
     <form id="enrich-form">
       <h2 id="enrich-heading">Enrich inbox</h2>
-      <p>Extract page metadata and suggest tags and collections from your vault. Edit a suggestion, or clear Apply to leave a capture unchanged. Preview writes nothing and never creates tags or collections.</p>
+      <p>Extract page metadata and suggest tags and collections from your vault. Edit a suggestion, or clear Select to leave a capture unchanged. Preview writes nothing and never creates tags or collections.</p>
       <label><input id="enrich-include-failed" type="checkbox"> Include failed captures (<code>_failed/fetch/</code>)</label>
       <p id="enrich-status" role="status" aria-live="polite"></p>
       <div class="dialog-actions">
         <button id="enrich-preview" type="button">Extract and preview</button>
+        <button id="enrich-list-failed" type="button">Show failed captures</button>
+        <button id="enrich-retry" type="button" hidden>Retry selected (0)</button>
         <button id="enrich-apply" type="button" disabled>Apply selected (0)</button>
         <button id="enrich-close" type="button">Close</button>
       </div>
+      <label class="enrich-field" hidden>Show <select id="enrich-kind"></select></label>
       <div id="enrich-results" role="region" aria-label="Enrichment preview" tabindex="0"></div>
     </form>
   </dialog>

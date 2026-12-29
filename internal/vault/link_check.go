@@ -3,6 +3,7 @@ package vault
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -131,6 +132,7 @@ func confirmedBrokenStatus(code int) bool {
 var (
 	errNonPublicLink    = errors.New("link check permits only public web destinations")
 	errTooManyRedirects = errors.New("too many link redirects")
+	errFilteredLink     = fmt.Errorf("%w: a DNS filter returned no address", errNonPublicLink)
 )
 
 func eligibleLink(link *url.URL) bool {
@@ -180,6 +182,10 @@ func dialPublicLink(ctx context.Context, network, address string) (net.Conn, err
 		return nil, errNonPublicLink
 	}
 	for _, ip := range ips {
+		// DNS filters answer 0.0.0.0 or :: for a blocked name.
+		if ip.Unmap().IsUnspecified() {
+			return nil, errFilteredLink
+		}
 		if !publicLinkIP(ip) {
 			return nil, errNonPublicLink
 		}

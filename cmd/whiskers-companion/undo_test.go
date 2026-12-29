@@ -36,6 +36,11 @@ func TestUndo(t *testing.T) {
 	put("guides/one.md", record("one"))
 	put("guides/two.md", record("two"))
 	put("notes/README.md", "# Notes\nNotes.\n")
+	failure := func(slug string) string {
+		return "---\nurl: https://example.test/" + slug + "\nimported_tags: [cli, web]\n---\n\n## Fetch failed (2026-05-19T01:43:25-07:00)\n\nHTTP 404\n"
+	}
+	put("_failed/fetch/a.md", failure("a"))
+	put("_failed/fetch/b.md", failure("b"))
 	// Every file and directory, so that a leftover directory fails the comparison too.
 	inventory := func() map[string]string {
 		t.Helper()
@@ -173,6 +178,26 @@ func TestUndo(t *testing.T) {
 	call(http.MethodPost, "/v1/trash", token, "", map[string]any{"vault": v.Name(), "path": "guides/one.md", "revision": revision("guides/one.md")}, http.StatusNoContent)
 	undo(http.StatusOK)
 	restored("trash")
+
+	// One run files a failed capture by hand, with a tag left out, and moves another one to Trash.
+	queue, err := v.EnrichQueue(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, apply := range []map[string]any{
+		{"action": "file", "registry_revision": queue.RegistryRevision, "collection": "guides", "title": "By hand", "tags": []string{"cli"}, "confirmed": true},
+		{"action": "trash"},
+	} {
+		apply["path"], apply["revision"] = queue.Items[i].Path, queue.Items[i].Revision
+		if out := call(http.MethodPost, "/v1/desktop/enrich", token, "triage", map[string]any{"vault": v.Name(), "apply": apply}, http.StatusOK); out["needs_review"] != nil {
+			t.Fatalf("a confirmed filing was flagged: %v", out)
+		}
+	}
+	if left := inventory(); left["_failed/fetch/a.md"] != "" || left["_failed/fetch/b.md"] != "" || left["_trash/b.md"] == "" {
+		t.Fatalf("triage did not move both captures: %v", left)
+	}
+	undo(http.StatusOK)
+	restored("failed captures")
 
 	// A later edit by another program is never overwritten.
 	edit("guides/one.md", "Mine", "")

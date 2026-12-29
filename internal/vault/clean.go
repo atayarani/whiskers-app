@@ -55,7 +55,57 @@ func cleanMetadata(meta *PageMetadata) {
 	case "github.com":
 		cleanGitHub(meta, link)
 	}
-	meta.Description = removeContacts(meta.Description)
+	meta.Title = siteTitle(meta, link)
+	meta.Description = removeCallToAction(removeContacts(meta.Description))
+}
+
+var (
+	titleSeparator = regexp.MustCompile(`\s*[|·•–—:]\s+|\s+-\s+`)
+	// These titles say nothing without the name of the site.
+	genericTitle = regexp.MustCompile(`(?i)^(?:home ?page|home|index|welcome|pricing|plans|features|about|about us|contact|download|downloads|documentation|docs|blog)$`)
+	callToAction = regexp.MustCompile(`(?i)^(?:try|get started|sign up|start|join|download|shop|buy|order)\b.*\b(?:free|now|today)\b`)
+	sentenceEnd  = regexp.MustCompile(`[.!?]\s+`)
+)
+
+// siteTitle removes the slogan from a home page title, and adds the site name to a title such as
+// "Pricing". The page's own title stays in PageTitle.
+func siteTitle(meta *PageMetadata, link *url.URL) string {
+	label := siteLabel(link.Hostname())
+	home := isHomePage(meta.URL)
+	generic := genericTitle.MatchString(strings.TrimSpace(meta.Title))
+	if label == "" || !home && !generic {
+		return meta.Title
+	}
+	name := ""
+	for _, part := range append(titleSeparator.Split(meta.Title, -1), meta.OG.SiteName) {
+		// "PlantPal AI" is the name of plantpal.ai.
+		if text := lettersAndDigits(part); name == "" && (text == label || text == lettersAndDigits(normalizeBareHost(link.Hostname()))) {
+			name = strings.TrimSpace(part)
+		}
+	}
+	switch {
+	case name == "" && generic:
+		name = label
+	case name == "":
+		return meta.Title
+	}
+	if home {
+		return name
+	}
+	return name + " – " + strings.TrimSpace(meta.Title)
+}
+
+// removeCallToAction drops a short last sentence such as "Try free today."
+func removeCallToAction(text string) string {
+	ends := sentenceEnd.FindAllStringIndex(text, -1)
+	if len(ends) == 0 {
+		return text
+	}
+	start := ends[len(ends)-1][1]
+	if last := text[start:]; len(strings.Fields(last)) <= 12 && callToAction.MatchString(last) {
+		return strings.TrimSpace(text[:start])
+	}
+	return text
 }
 
 // siteHost returns the titleNoise key for a host or one of its subdomains.

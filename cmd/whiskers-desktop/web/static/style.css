@@ -838,6 +838,8 @@ main {
 #enrich-results li { margin: 0 0 12px; padding: 8px; border: 1px solid var(--border); border-radius: 4px; }
 #undo-status:empty { display: none; }
 #enrich-results p { margin: 2px 0; }
+#enrich-form > .enrich-field { display: block; margin: 8px 0; }
+#enrich-form > .enrich-field[hidden] { display: none; }
 #enrich-results .enrich-field { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
 #enrich-results .enrich-field > :is(input, textarea, select) { width: 100%; box-sizing: border-box; font: inherit; }
 #enrich-results textarea { min-height: 3.5em; resize: vertical; }

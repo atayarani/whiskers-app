@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-
-	"gopkg.in/yaml.v3"
 )
 
 // ErrInvalidCaptureURL means the capture URL is not an HTTP or HTTPS URL without credentials.
@@ -117,7 +115,7 @@ func (v *Vault) writeCapture(input CaptureInput, source string, captured time.Ti
 	}
 	defer inbox.Close()
 
-	header, err := yaml.Marshal(struct {
+	header, err := marshalHeader(struct {
 		URL        string   `yaml:"url"`
 		Title      string   `yaml:"title,omitempty"`
 		Captured   string   `yaml:"captured"`

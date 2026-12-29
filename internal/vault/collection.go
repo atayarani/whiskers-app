@@ -43,6 +43,16 @@ func filingBoundary(text string) (start, end int, boundary string) {
 	return len(text), len(text), ""
 }
 
+// collectionHeading returns the display name of a collection: the first level-one README heading.
+func collectionHeading(text string) string {
+	for line := range strings.SplitSeq(text, "\n") {
+		if heading, ok := strings.CutPrefix(strings.TrimSpace(line), "# "); ok {
+			return strings.TrimSpace(heading)
+		}
+	}
+	return ""
+}
+
 func validBoundary(value string) bool {
 	return value != "" && !strings.HasPrefix(value, "#") && !strings.ContainsFunc(value, func(r rune) bool {
 		return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'

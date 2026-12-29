@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // FiledExample is one filed bookmark, used as evidence for where a similar page belongs. It holds
@@ -225,6 +227,54 @@ func filedExamples(data Snapshot) []FiledExample {
 		})
 	}
 	return examples
+}
+
+// siteTagShare is the share of a tag's bookmarks that must be on the site with the same name.
+const siteTagShare = 0.8
+
+// One bookmark says nothing about a tag.
+const siteTagMinCount = 2
+
+// siteTags finds the tags that name one site, such as "imdb". A topic such as "docker" also has a
+// site, but most of its bookmarks are elsewhere.
+func siteTags(data Snapshot) map[string]string {
+	total, onSite := map[string]int{}, map[string]int{}
+	for _, b := range data.Bookmarks {
+		if b.Kind != "filed" || b.NeedsReview || !userCollection(data, b.Collection) {
+			continue
+		}
+		site := siteLabel(b.Host)
+		for _, tag := range b.Tags {
+			total[tag]++
+			if site != "" && lettersAndDigits(tag) == site {
+				onSite[tag]++
+			}
+		}
+	}
+	tags := map[string]string{}
+	for tag, n := range onSite {
+		if total[tag] >= siteTagMinCount && float64(n) >= siteTagShare*float64(total[tag]) {
+			tags[tag] = lettersAndDigits(tag)
+		}
+	}
+	return tags
+}
+
+// siteLabel returns the name part of a host: "imdb" for "m.imdb.com".
+func siteLabel(host string) string {
+	domain, err := publicsuffix.EffectiveTLDPlusOne(normalizeBareHost(host))
+	if err != nil {
+		return ""
+	}
+	label, _, _ := strings.Cut(domain, ".")
+	return lettersAndDigits(label)
+}
+
+func lettersAndDigits(text string) string { return strings.Join(tokenizeText(text), "") }
+
+func isHomePage(rawURL string) bool {
+	link, err := url.Parse(rawURL)
+	return err == nil && strings.Trim(link.Path, "/") == "" && link.RawQuery == ""
 }
 
 func bareHost(rawURL string) string {

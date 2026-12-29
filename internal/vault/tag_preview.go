@@ -458,7 +458,7 @@ func applyTagFieldUpdates(raw []byte, changes []TagReferenceChange) ([]byte, err
 			return nil, ErrMoveConflict
 		}
 	}
-	encoded, err := yaml.Marshal(&doc)
+	encoded, err := marshalHeader(&doc)
 	if err != nil {
 		return nil, err
 	}

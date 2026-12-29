@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -134,20 +135,21 @@ func fetchPageMetadata(ctx context.Context, client *http.Client, savedURL, captu
 	return meta, err
 }
 
+// unfetchedPage describes a page by its capture title or, without one, by its address.
+func unfetchedPage(savedURL, captureTitle string) PageMetadata {
+	meta := PageMetadata{URL: savedURL, Title: cleanSingleLine(captureTitle, 300), TitleSource: "capture"}
+	if meta.Title == "" {
+		meta.Title, meta.TitleSource = fallbackTitleFromURL(savedURL), "url"
+	}
+	return meta
+}
+
 func fetchRawMetadata(ctx context.Context, client *http.Client, savedURL, captureTitle string) (PageMetadata, error) {
 	if err := ctx.Err(); err != nil {
 		return PageMetadata{}, err
 	}
 	cleanCapture := cleanSingleLine(captureTitle, 300)
-	fallback := PageMetadata{
-		URL:         savedURL,
-		Title:       cleanCapture,
-		TitleSource: "capture",
-	}
-	if fallback.Title == "" {
-		fallback.Title = fallbackTitleFromURL(savedURL)
-		fallback.TitleSource = "url"
-	}
+	fallback := unfetchedPage(savedURL, captureTitle)
 
 	link, err := url.Parse(savedURL)
 	if err != nil || !eligibleLink(link) {
@@ -172,7 +174,9 @@ func fetchRawMetadata(ctx context.Context, client *http.Client, savedURL, captur
 			return PageMetadata{}, ctx.Err()
 		}
 		fallback.Outcome = "failed"
-		if errors.Is(err, errNonPublicLink) {
+		if errors.Is(err, errFilteredLink) {
+			fallback.Error = filteredHostText
+		} else if errors.Is(err, errNonPublicLink) {
 			fallback.Error = "destination blocked by network safety policy"
 		} else {
 			fallback.Error = fetchErrorText(err)
@@ -819,5 +823,39 @@ func fallbackTitleFromURL(rawURL string) string {
 	if p == "" {
 		return host
 	}
+	dir, slug := path.Split(p)
+	if path.Base(dir) == "package" {
+		return slug + " (" + host + ")" // a package name is exact
+	}
+	if title := titleFromSlug(slug); title != "" {
+		return truncateUTF8(title+" ("+host+")", 300)
+	}
 	return truncateUTF8(host+"/"+p, 300)
+}
+
+var (
+	slugExtension = regexp.MustCompile(`(?i)\.(?:html?|php|aspx?)$`)
+	slugID        = regexp.MustCompile(`[-_][^-_]*\d[^-_]*$`)
+)
+
+// titleFromSlug reads the words in an address such as "how-to-sow-seeds-0123456789ab". It returns ""
+// for an ID and for a single word.
+func titleFromSlug(slug string) string {
+	slug = slugExtension.ReplaceAllString(slug, "")
+	if id := slugID.FindString(slug); len(id) > 8 {
+		slug = strings.TrimSuffix(slug, id)
+	}
+	words := strings.FieldsFunc(slug, func(r rune) bool { return r == '-' || r == '_' || r == '+' || unicode.IsSpace(r) })
+	readable := 0
+	for _, word := range words {
+		if len(word) >= 3 && !strings.ContainsFunc(word, func(r rune) bool { return !unicode.IsLetter(r) }) {
+			readable++
+		}
+	}
+	if len(words) < 2 || readable*2 < len(words) || readable < 2 && len(words) > 2 {
+		return ""
+	}
+	title := strings.Join(words, " ")
+	first, size := utf8.DecodeRuneInString(title)
+	return string(unicode.ToUpper(first)) + title[size:]
 }

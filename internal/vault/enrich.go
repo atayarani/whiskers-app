@@ -50,6 +50,8 @@ type EnrichQueueItem struct {
 	ExistingFiledPath  string        `json:"existing_filed_path,omitempty"`
 	HasPrivateNotes    bool          `json:"has_private_notes,omitempty"`
 	FailureCount       int           `json:"failure_count,omitempty"`
+	LastFailure        string        `json:"last_failure,omitempty"`
+	FailureKind        string        `json:"failure_kind,omitempty"`
 }
 
 type EnrichQueue struct {
@@ -73,7 +75,7 @@ type EnrichApply struct {
 	Path             string   `json:"path"`
 	Revision         string   `json:"revision"`
 	RegistryRevision string   `json:"registry_revision,omitempty"`
-	Action           string   `json:"action"` // "file", "fail", "duplicate"
+	Action           string   `json:"action"` // "file", "fail", "duplicate", "trash"
 	Collection       string   `json:"collection,omitempty"`
 	Title            string   `json:"title,omitempty"`
 	Description      string   `json:"description,omitempty"`
@@ -84,7 +86,8 @@ type EnrichApply struct {
 	NeedsReview      bool     `json:"needs_review,omitempty"`
 	Confidence       *float64 `json:"confidence,omitempty"`
 	FailureReason    string   `json:"failure_reason,omitempty"`
-	URL              string   `json:"url,omitempty"` // set only when the user chooses to save another address
+	URL              string   `json:"url,omitempty"`       // set only when the user chooses to save another address
+	Confirmed        bool     `json:"confirmed,omitempty"` // the user checked the placement and tags
 }
 
 type EnrichApplyResult struct {
@@ -228,7 +231,7 @@ func (v *Vault) EnrichQueue(includeFailed bool) (EnrichQueue, error) {
 			continue
 		}
 		_, _, boundary := filingBoundary(string(raw))
-		boundaries = append(boundaries, CollectionBoundary{Name: c.Name, Boundary: boundary})
+		boundaries = append(boundaries, CollectionBoundary{Name: c.Name, Heading: collectionHeading(string(raw)), Boundary: boundary})
 	}
 
 	filedByURL := map[string]string{}
@@ -244,7 +247,7 @@ func (v *Vault) EnrichQueue(includeFailed bool) (EnrichQueue, error) {
 		Vault:            v.Name(),
 		Items:            []EnrichQueueItem{},
 		SkippedPaths:     []string{},
-		Vocab:            ClassificationVocab{Tags: tags, Collections: boundaries, DomainRules: domainRules, Examples: filedExamples(data)},
+		Vocab:            ClassificationVocab{Tags: tags, Collections: boundaries, DomainRules: domainRules, Examples: filedExamples(data), SiteTags: siteTags(data)},
 		RegistryRevision: Revision(registryRaw),
 	}
 
@@ -291,6 +294,10 @@ func (v *Vault) EnrichQueue(includeFailed bool) (EnrichQueue, error) {
 			if importedTags == nil {
 				importedTags = []string{}
 			}
+			reason, kind := lastFailure(managed), ""
+			if reason != "" {
+				kind = FailureKind(reason)
+			}
 			queue.Items = append(queue.Items, EnrichQueueItem{
 				Path:               rel,
 				SourceQueue:        sourceQueue,
@@ -305,6 +312,8 @@ func (v *Vault) EnrichQueue(includeFailed bool) (EnrichQueue, error) {
 				ExistingFiledPath:  filedByURL[fm.URL],
 				HasPrivateNotes:    hasNotes,
 				FailureCount:       strings.Count(managed, "## Fetch failed ("),
+				LastFailure:        reason,
+				FailureKind:        kind,
 			})
 		}
 		return nil
@@ -340,6 +349,29 @@ func previewEnrichment(ctx context.Context, client *http.Client, queue EnrichQue
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	return planCaptures(queue, func(targets []ExtractTarget, _ []int) ([]PageMetadata, error) {
+		return fetchPageMetadataBatch(ctx, client, targets)
+	})
+}
+
+// PlanFailed lists the failure records of a queue without any request. Each plan keeps the last
+// recorded reason, and suggests a placement from the address and the import hints.
+func PlanFailed(queue EnrichQueue) ([]EnrichPlanItem, error) {
+	queue.Items = slices.DeleteFunc(slices.Clone(queue.Items), func(item EnrichQueueItem) bool { return item.SourceQueue != "failed" })
+	return planCaptures(queue, func(targets []ExtractTarget, items []int) ([]PageMetadata, error) {
+		metas := make([]PageMetadata, len(targets))
+		for i, target := range targets {
+			metas[i] = unfetchedPage(target.URL, target.CaptureTitle)
+			metas[i].Outcome, metas[i].Error = "failed", queue.Items[items[i]].LastFailure
+			cleanMetadata(&metas[i])
+		}
+		return metas, nil
+	})
+}
+
+// planCaptures classifies each queued page once. The load function gets the pages that need metadata
+// and their positions in the queue.
+func planCaptures(queue EnrichQueue, load func([]ExtractTarget, []int) ([]PageMetadata, error)) ([]EnrichPlanItem, error) {
 	plans := make([]EnrichPlanItem, len(queue.Items))
 	var fetchIndices []int
 	var targets []ExtractTarget
@@ -371,7 +403,7 @@ func previewEnrichment(ctx context.Context, client *http.Client, queue EnrichQue
 		fetchIndices = append(fetchIndices, i)
 		targets = append(targets, ExtractTarget{URL: item.URL, CaptureTitle: item.Title})
 	}
-	extracted, err := fetchPageMetadataBatch(ctx, client, targets)
+	extracted, err := load(targets, fetchIndices)
 	if err != nil {
 		return nil, err
 	}
@@ -443,6 +475,13 @@ func PlanDraft(plan EnrichPlanItem, registryRevision string) (EnrichApply, bool)
 		plan.Classification.Collection = ""
 	}
 	return PlanToApply(plan, registryRevision)
+}
+
+// ManualDraft is a filing draft for a capture whose page could not be read. The user corrects it.
+func ManualDraft(plan EnrichPlanItem, registryRevision string) EnrichApply {
+	plan.Action = "file"
+	draft, _ := PlanToApply(plan, registryRevision)
+	return draft
 }
 
 // Enrich reads queued captures, extracts metadata, classifies deterministically,
@@ -562,22 +601,18 @@ func (v *Vault) ApplyEnrichment(req EnrichApply) (EnrichApplyResult, error) {
 		if existing == "" {
 			return EnrichApplyResult{}, ErrMoveConflict
 		}
-		if path.Dir(req.Path) == "_inbox" {
-			// Move redundant inbox capture to Trash rather than permanently deleting it.
-			if err := v.Trash(req.Path, req.Revision); err != nil {
-				return EnrichApplyResult{}, err
-			}
-			return EnrichApplyResult{
-				Status:       "duplicate",
-				Path:         path.Join("_trash", path.Base(req.Path)),
-				ExistingPath: existing,
-			}, nil
-		}
-		destination, err := v.trashFailedDuplicate(req.Path, req.Revision)
+		destination, err := v.trashCapture(req.Path, req.Revision)
 		if err != nil {
 			return EnrichApplyResult{}, err
 		}
 		return EnrichApplyResult{Status: "duplicate", Path: destination, ExistingPath: existing}, nil
+
+	case "trash":
+		destination, err := v.trashCapture(req.Path, req.Revision)
+		if err != nil {
+			return EnrichApplyResult{}, err
+		}
+		return EnrichApplyResult{Status: "trashed", Path: destination}, nil
 
 	case "fail":
 		reason := cleanSingleLine(req.FailureReason, 400)
@@ -622,8 +657,9 @@ func (v *Vault) findVerifiedFiledURL(data Snapshot, rawURL string) string {
 	return ""
 }
 
-// trashFailedDuplicate records _inbox as the origin, because Restore accepts only _inbox and collections.
-func (v *Vault) trashFailedDuplicate(srcPath, revision string) (string, error) {
+// trashCapture moves an inbox capture or a failure record to Trash. It records _inbox as the origin of
+// both, because Restore accepts only _inbox and collections.
+func (v *Vault) trashCapture(srcPath, revision string) (string, error) {
 	if err := v.Mkdir("_trash", 0700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", err
 	}
@@ -746,13 +782,9 @@ func appendFetchFailure(raw []byte, reason string, when time.Time, fromFailed bo
 	return []byte(opening + header + closing + eol + stamp + eol + notesMarker + eol + body), nil
 }
 
-// failureStamp matches only the exact text that appendFetchFailure writes.
-var failureStamp = regexp.MustCompile(`(?m)^## Fetch failed \([0-9T:.+Z-]+\)\r?\n\r?\n[^\r\n]+(?:\r?\n|\z)`)
-
-func stripFailureStamps(body string) string { return failureStamp.ReplaceAllString(body, "") }
-
 func (v *Vault) fileEnrichedCapture(data Snapshot, req EnrichApply, fm captureFrontmatter) (EnrichApplyResult, error) {
-	if _, err := v.collectionReadme(data, req.Collection); err != nil {
+	readme, err := v.collectionReadme(data, req.Collection)
+	if err != nil {
 		return EnrichApplyResult{}, ErrFilingOptions
 	}
 	savedURL := fm.URL
@@ -814,9 +846,18 @@ func (v *Vault) fileEnrichedCapture(data Snapshot, req EnrichApply, fm captureFr
 			proposed = append(proposed, hint)
 		}
 	}
-	hint, _ := matchExistingCollection(fm.ImportedCollection, []CollectionBoundary{{Name: req.Collection}})
+	chosen := []CollectionBoundary{{Name: req.Collection, Heading: collectionHeading(string(readme))}}
+	hint, _ := matchExistingCollection(fm.ImportedCollection, chosen)
+	if hint == "" {
+		hint, _ = matchCollectionHeading(fm.ImportedCollection, chosen)
+	}
 	keepCollection := fm.ImportedCollection != "" && hint == "" && !isUnsortedHint(fm.ImportedCollection)
-	if len(proposed) > 0 || keepCollection {
+	keepTags := false
+	if req.Confirmed {
+		// The user decided about these hints. Keep the unused ones as history, not as open questions.
+		req.NeedsReview = false
+		keepTags, proposed = len(proposed) > 0, nil
+	} else if len(proposed) > 0 || keepCollection {
 		req.NeedsReview = true
 	}
 	// Tags that the user already wrote stay first.
@@ -829,7 +870,7 @@ func (v *Vault) fileEnrichedCapture(data Snapshot, req EnrichApply, fm captureFr
 	tags = existing
 
 	now := time.Now().Format(time.RFC3339)
-	fields := enrichedFields{title: title, desc: desc, tags: tags, proposedTags: proposed, keepImportedCollection: keepCollection,
+	fields := enrichedFields{title: title, desc: desc, tags: tags, proposedTags: proposed, keepImportedCollection: keepCollection, keepImportedTags: keepTags,
 		ogImage: ogImage, author: author, published: published, enrichedAt: now, needsReview: req.NeedsReview, confidence: req.Confidence}
 	if savedURL != fm.URL {
 		fields.url, fields.capturedURL = savedURL, fm.URL
@@ -890,6 +931,7 @@ type enrichedFields struct {
 	title, desc                            string
 	tags, proposedTags                     []string
 	keepImportedCollection                 bool
+	keepImportedTags                       bool
 	ogImage, author, published, enrichedAt string
 	needsReview                            bool
 	confidence                             *float64
@@ -1017,7 +1059,9 @@ func buildEnrichedRecord(raw []byte, f enrichedFields) ([]byte, error) {
 			return nil, err
 		}
 	}
-	remove("imported_tags")
+	if !f.keepImportedTags {
+		remove("imported_tags")
+	}
 	if !f.keepImportedCollection {
 		remove("imported_collection")
 	}
@@ -1035,7 +1079,7 @@ func buildEnrichedRecord(raw []byte, f enrichedFields) ([]byte, error) {
 		remove("blurb")
 	}
 
-	encoded, err := yaml.Marshal(&doc)
+	encoded, err := marshalHeader(&doc)
 	if err != nil {
 		return nil, err
 	}

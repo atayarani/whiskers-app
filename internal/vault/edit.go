@@ -3,7 +3,9 @@ package vault
 import (
 	"bytes"
 	"errors"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -138,6 +140,32 @@ func stripLineBreak(s string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(s, "\r"), "\n")
 }
 
+var escapedRune = regexp.MustCompile(`\\\\|\\U[0-9A-F]{8}`)
+
+// marshalHeader encodes frontmatter. yaml.v3 always writes an emoji as an escape, such as
+// "\U0001F331". This restores the emoji when the result still reads as the same document.
+func marshalHeader(fields any) ([]byte, error) {
+	encoded, err := yaml.Marshal(fields)
+	if err != nil || !bytes.Contains(encoded, []byte(`\U`)) {
+		return encoded, err
+	}
+	readable := escapedRune.ReplaceAllFunc(encoded, func(match []byte) []byte {
+		code, err := strconv.ParseUint(string(match[2:]), 16, 32)
+		if err != nil {
+			return match // an escaped backslash
+		}
+		return []byte(string(rune(code)))
+	})
+	var check yaml.Node
+	if yaml.Unmarshal(readable, &check) != nil {
+		return encoded, nil
+	}
+	if again, err := yaml.Marshal(&check); err != nil || !bytes.Equal(again, encoded) {
+		return encoded, nil
+	}
+	return readable, nil
+}
+
 func splitEditRecord(raw []byte) (opening, header, closing, body, eol string, ok bool) {
 	start := bytes.IndexByte(raw, '\n') + 1
 	if start == 0 || strings.TrimSuffix(string(raw[:start-1]), "\r") != "---" {
@@ -200,7 +228,7 @@ func editRecord(raw []byte, fields map[string]any, description, notes *string) (
 			}
 		}
 		if changed {
-			encoded, err := yaml.Marshal(&doc)
+			encoded, err := marshalHeader(&doc)
 			if err != nil {
 				return nil, err
 			}

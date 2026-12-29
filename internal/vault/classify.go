@@ -27,6 +27,7 @@ type DomainRule struct {
 
 type CollectionBoundary struct {
 	Name     string `json:"name"`
+	Heading  string `json:"heading,omitempty"` // the display name in the README
 	Boundary string `json:"boundary"`
 }
 
@@ -35,6 +36,7 @@ type ClassificationVocab struct {
 	Collections []CollectionBoundary `json:"collections"`
 	DomainRules []DomainRule         `json:"domain_rules"`
 	Examples    []FiledExample       `json:"examples,omitempty"`
+	SiteTags    map[string]string    `json:"site_tags,omitempty"` // tags that belong to one site
 }
 
 type ClassifyInput struct {
@@ -180,7 +182,12 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 		if input.Meta.Error != "" {
 			reasons = append(reasons, input.Meta.Error)
 		}
-		return Classification{Action: "fail", Tags: []string{}, Reasons: reasons}
+		// The address and the import hints still suggest a placement, for a user who files it by hand.
+		input.Meta.Outcome, input.Meta.Description = "blocked", ""
+		result := ClassifyCapture(input, vocab)
+		result.Action = "fail"
+		result.Reasons = append(reasons, result.Reasons...)
+		return result
 	}
 
 	result := Classification{Tags: []string{}}
@@ -256,7 +263,17 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 
 	// 2. Apply capture / import tag hints through canonical names and unambiguous aliases.
 	unmappedBefore := len(result.UnmappedTags)
+	leftOut := false
 	for _, hint := range input.ImportedTags {
+		canonical := tagLookup[strings.ToLower(strings.TrimSpace(hint))]
+		if platform := platformTag(canonical, tagLookup); platform != "" && isHomePage(input.Meta.URL) {
+			result.Reasons = append(result.Reasons, "import hint "+hint+" → "+platform+", because this is the home page of a site")
+			hint, leftOut = platform, true
+		} else if site := vocab.SiteTags[canonical]; site != "" && site != siteLabel(host) && !mentionsTag(input.Meta, canonical) {
+			result.Reasons = append(result.Reasons, "left out import hint "+hint+", because it names another site")
+			leftOut = true
+			continue
+		}
 		addTag(hint, "import hint")
 	}
 	unmappedHint := len(result.UnmappedTags) > unmappedBefore
@@ -331,11 +348,22 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 		result.Evidence = "matched imported collection " + matched
 		result.Reasons = append(result.Reasons, result.Evidence)
 	} else {
-		if input.ImportedCollection != "" {
+		named, byName := matchCollectionHeading(input.ImportedCollection, vocab.Collections)
+		if input.ImportedCollection != "" && !byName {
 			result.UnmappedCol = input.ImportedCollection
 			result.Reasons = append(result.Reasons, "imported collection not found: "+input.ImportedCollection)
 		}
 		suggestion, alternatives, ok := suggestByExample(input.Meta, host, vocab, collectionSet)
+		if byName {
+			// A folder name is good evidence, but a collection can get a narrower boundary after an export.
+			if ok && suggestion.collection != named {
+				alternatives = append([]string{suggestion.collection}, alternatives...)
+			}
+			alternatives = slices.DeleteFunc(alternatives, func(name string) bool { return name == named })
+			suggestion = collectionSuggestion{collection: named, strength: "fair",
+				reason: "the imported folder “" + strings.TrimSpace(input.ImportedCollection) + "” is the name of " + named}
+			ok = true
+		}
 		if !ok {
 			col, candidates, reason := scoreCollections(result.Tags, vocab.Collections, titleTokens, descTokens, siteTokens)
 			if col == "" {
@@ -393,10 +421,29 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 		result.NeedsReview = true
 		result.ReviewNeeds = append(result.ReviewNeeds, "an imported tag or folder is not in your vault")
 	}
+	if leftOut {
+		result.Confidence = min(result.Confidence, 0.35)
+		result.NeedsReview = true
+		result.ReviewNeeds = append(result.ReviewNeeds, "an imported tag was changed or left out")
+	}
 	if result.Confidence < 0.4 {
 		result.NeedsReview = true
 	}
 	return result
+}
+
+// platformTag returns "creator-platform" for "creators" when the vault has that tag. It returns "" for
+// all other tags.
+func platformTag(canonical string, lookup map[string]string) string {
+	if canonical == "" {
+		return ""
+	}
+	return lookup[strings.ToLower(strings.TrimSuffix(canonical, "s"))+"-platform"]
+}
+
+// mentionsTag reports whether the page or its address uses the words of a tag.
+func mentionsTag(meta PageMetadata, tag string) bool {
+	return containsTokenSequence(tokenizeText(meta.Title+" "+meta.Description+" "+meta.URL), tokenizeText(tag))
 }
 
 type tagPhrase struct {
@@ -485,6 +532,26 @@ func matchExistingCollection(hint string, collections []CollectionBoundary) (str
 			}
 			matched = c.Name
 		}
+	}
+	return matched, matched != ""
+}
+
+// matchCollectionHeading finds the one collection whose README heading is the imported folder name.
+// Only letters and digits count, because folder names often start with an emoji.
+func matchCollectionHeading(hint string, collections []CollectionBoundary) (string, bool) {
+	want := strings.Join(tokenizeText(hint), " ")
+	if want == "" {
+		return "", false
+	}
+	matched := ""
+	for _, c := range collections {
+		if isUnsortedHint(c.Name) || strings.Join(tokenizeText(c.Heading), " ") != want {
+			continue
+		}
+		if matched != "" {
+			return "", false
+		}
+		matched = c.Name
 	}
 	return matched, matched != ""
 }

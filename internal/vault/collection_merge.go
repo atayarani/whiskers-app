@@ -376,7 +376,7 @@ func updateCollectionReference(raw []byte, field, to string) ([]byte, error) {
 	}
 	updated.HeadComment, updated.LineComment, updated.FootComment = targetNode.HeadComment, targetNode.LineComment, targetNode.FootComment
 	*targetNode = updated
-	encoded, err := yaml.Marshal(&doc)
+	encoded, err := marshalHeader(&doc)
 	if err != nil {
 		return nil, err
 	}

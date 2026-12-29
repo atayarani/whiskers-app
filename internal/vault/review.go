@@ -279,7 +279,7 @@ func (v *Vault) Review(name, revision string, decision ReviewDecision) (string, 
 			remove("confidence")
 		}
 	}
-	encoded, err := yaml.Marshal(doc)
+	encoded, err := marshalHeader(doc)
 	if err != nil {
 		return "", err
 	}

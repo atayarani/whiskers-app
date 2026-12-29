@@ -1,5 +1,5 @@
 import { Call } from "/wails/runtime.js";
-import { draftOf, restoreChoice, toApply, useProfile } from "./enrich-draft.mjs";
+import { actionsFor, draftOf, failureLabels, restoreChoice, toApply, useProfile } from "./enrich-draft.mjs";
 
 export function initEnrich(loadData) {
   const $ = id => document.getElementById(id);
@@ -9,6 +9,9 @@ export function initEnrich(loadData) {
   const previewButton = $("enrich-preview");
   const applyButton = $("enrich-apply");
   const closeButton = $("enrich-close");
+  const listButton = $("enrich-list-failed");
+  const retryButton = $("enrich-retry");
+  const kindFilter = $("enrich-kind");
   const results = $("enrich-results");
 
   let previewReq;
@@ -17,8 +20,10 @@ export function initEnrich(loadData) {
 
   function actionLabel(entry) {
     if (entry.action === "file") return entry.classification.needs_review ? "File (needs review)" : "File";
+    if (entry.action === "defer" && entry.apply?.action === "trash") return "Second capture of this address (move to Trash)";
     if (entry.action === "defer") return "Leave for human review";
-    if (entry.action === "fail") return "Record fetch failure";
+    if (entry.action === "fail") return "Page not available";
+    if (entry.action === "failed") return "Failed capture";
     if (entry.action === "duplicate") return "Duplicate (move to Trash)";
     return entry.action;
   }
@@ -32,30 +37,57 @@ export function initEnrich(loadData) {
   }
 
   // Unfinished choices stay on this computer until the capture is applied or changes.
-  const draftKey = () => `whiskers-enrich:${plan.vault}`;
-  function readDrafts() {
+  const draftKey = vault => `whiskers-enrich:${vault}`;
+  function readDraftsOf(vault) {
     try {
-      return JSON.parse(localStorage.getItem(draftKey())) ?? {};
+      return JSON.parse(localStorage.getItem(draftKey(vault))) ?? {};
     } catch {
       return {};
     }
   }
   function saveDraft(entry) {
-    const drafts = readDrafts();
+    const drafts = readDraftsOf(plan.vault);
     const draft = entry.apply ? draftOf(entry, entry.choice) : undefined;
     if (draft) drafts[entry.item.path] = draft;
     else delete drafts[entry.item.path];
-    localStorage.setItem(draftKey(), JSON.stringify(drafts));
+    localStorage.setItem(draftKey(plan.vault), JSON.stringify(drafts));
   }
 
+  const actionNames = {
+    file: "File in a collection",
+    fail: "Record the failure",
+    duplicate: "Move the duplicate to Trash",
+    trash: "Move to Trash",
+  };
+
+  const shown = entry => !kindFilter.value || entry.failure_kind === kindFilter.value;
+
+  // Only visible captures count, so that a filter cannot hide something that is about to change.
   function selected() {
-    return (plan?.items ?? []).filter(entry => entry.apply && entry.choice.include);
+    return (plan?.items ?? []).filter(entry => entry.apply && entry.choice.include && shown(entry));
+  }
+
+  function renderKinds() {
+    const counts = {};
+    for (const entry of plan?.items ?? []) if (entry.failure_kind) counts[entry.failure_kind] = (counts[entry.failure_kind] ?? 0) + 1;
+    const before = kindFilter.value;
+    kindFilter.replaceChildren(new Option(`All captures (${plan?.items?.length ?? 0})`, ""));
+    for (const [kind, label] of Object.entries(failureLabels)) {
+      if (counts[kind]) kindFilter.add(new Option(`${label} (${counts[kind]})`, kind));
+    }
+    kindFilter.value = counts[before] ? before : "";
+    kindFilter.parentElement.hidden = !Object.keys(counts).length;
   }
 
   function updateApply() {
     const count = selected().length;
     applyButton.textContent = `Apply selected (${count})`;
     applyButton.disabled = applying || !!previewReq || count === 0;
+    const retry = selected().filter(entry => entry.failure_kind).length;
+    retryButton.textContent = `Retry selected (${retry})`;
+    retryButton.disabled = applying || !!previewReq || retry === 0;
+    retryButton.hidden = kindFilter.parentElement.hidden;
+    listButton.disabled = applying || !!previewReq;
   }
 
   function field(parent, label, control) {
@@ -96,6 +128,7 @@ export function initEnrich(loadData) {
     const inputs = {};
     const sync = () => {
       include.checked = entry.choice.include;
+      filing.hidden = entry.choice.action !== "file";
       for (const [name, node] of Object.entries(inputs)) {
         if (node.type === "checkbox") node.checked = entry.choice[name];
         else node.value = entry.choice[name];
@@ -108,10 +141,26 @@ export function initEnrich(loadData) {
     };
 
     if (entry.apply) {
-      field(li, `Apply: ${actionLabel(entry)}`, include).addEventListener("change", () => {
+      field(li, `Select: ${actionLabel(entry)}`, include).addEventListener("change", () => {
         entry.choice.include = include.checked;
         changed();
       });
+      if (entry.failure_kind) {
+        const reason = entry.meta?.error || "no reason recorded";
+        const tries = entry.item.failure_count ? `; ${entry.item.failure_count} recorded` : "";
+        addLine(li, failureLabels[entry.failure_kind], `${reason}${tries}`);
+      }
+      const actions = actionsFor(entry);
+      if (actions.length > 1) {
+        const select = control("select");
+        select.append(...actions.map(name => new Option(actionNames[name], name)));
+        inputs.action = field(li, "Action", select);
+        select.addEventListener("change", () => {
+          entry.choice.action = select.value;
+          entry.choice.include = true;
+          changed();
+        });
+      }
     } else {
       addLine(li, actionLabel(entry), entry.result_path ? "applied" : "not applied");
     }
@@ -125,20 +174,22 @@ export function initEnrich(loadData) {
       addLine(li, "Canonical URL hint (saved URL kept)", entry.meta.canonical_url);
     }
 
-    if (entry.apply?.action === "file") {
+    const filing = document.createElement("div");
+    if ((entry.manual ?? entry.apply)?.action === "file") {
+      li.append(filing);
       if (entry.meta?.profile_url) {
-        const profile = field(li, `Save the creator profile instead: ${entry.meta.profile_url}`, control("input", "checkbox"));
+        const profile = field(filing, `Save the creator profile instead: ${entry.meta.profile_url}`, control("input", "checkbox"));
         inputs.profile = profile;
         profile.addEventListener("change", () => {
           entry.choice = useProfile(entry, entry.choice, profile.checked);
           changed();
         });
       }
-      inputs.title = field(li, "Title", control("input", "text"));
-      inputs.description = field(li, "Description", control("textarea"));
-      inputs.tags = field(li, "Tags, separated by commas", control("input", "text"));
-      inputs.collection = field(li, "Collection", collectionSelect(entry));
-      inputs.confirmed = field(li, "I checked this placement (file without a review flag)", control("input", "checkbox"));
+      inputs.title = field(filing, "Title", control("input", "text"));
+      inputs.description = field(filing, "Description", control("textarea"));
+      inputs.tags = field(filing, "Tags, separated by commas", control("input", "text"));
+      inputs.collection = field(filing, "Collection", collectionSelect(entry));
+      inputs.confirmed = field(filing, "I checked the collection and tags (file without a review flag)", control("input", "checkbox"));
       for (const name of ["title", "description", "tags", "confirmed"]) {
         const node = inputs[name];
         node.addEventListener("input", () => {
@@ -153,6 +204,7 @@ export function initEnrich(loadData) {
         entry.choice.collection = chosen;
         entry.choice.confirmed = !!chosen;
         entry.choice.include = !!chosen;
+        if (chosen) entry.choice.action = "file";
         changed();
       });
     }
@@ -188,7 +240,7 @@ export function initEnrich(loadData) {
       return;
     }
     const list = document.createElement("ul");
-    list.append(...plan.items.map(renderEntry));
+    list.append(...plan.items.filter(shown).map(renderEntry));
     results.append(list);
   }
 
@@ -213,7 +265,8 @@ export function initEnrich(loadData) {
     includeFailed.checked = false;
     includeFailed.disabled = false;
     results.replaceChildren();
-    applyButton.disabled = true;
+    renderKinds();
+    updateApply();
     status.textContent = "Select Extract and preview to fetch public pages without changing files.";
     dialog.showModal();
   });
@@ -222,49 +275,79 @@ export function initEnrich(loadData) {
     if (previewReq || applying) return;
     plan = undefined;
     results.replaceChildren();
-    applyButton.disabled = true;
+    renderKinds();
+    updateApply();
     status.textContent = "Queue selection changed. Select Extract and preview before applying.";
   });
 
-  previewButton.addEventListener("click", async () => {
+  // load replaces the whole list, or with "keep" only the captures that were read again.
+  async function load(call, message, done, keep) {
+    const before = plan;
+    if (!keep) {
+      plan = undefined;
+      results.replaceChildren();
+    }
+    includeFailed.disabled = true;
+    status.textContent = message;
+    previewButton.textContent = "Cancel extraction";
+    previewReq = call;
+    updateApply();
+    try {
+      const response = await call;
+      if (previewReq !== call || !dialog.open) return;
+      const drafts = readDraftsOf(response.vault);
+      for (const entry of response.items ?? []) entry.choice = restoreChoice(entry, drafts[entry.item.path]);
+      if (keep && before) {
+        const fresh = new Map((response.items ?? []).map(entry => [entry.item.path, entry]));
+        response.items = before.items.map(entry => fresh.get(entry.item.path) ?? entry);
+      }
+      plan = response;
+      renderKinds();
+      status.textContent = done(plan);
+      renderPlan();
+    } catch (error) {
+      if (previewReq === call && dialog.open) status.textContent = `Could not read the captures: ${error.message}`;
+    } finally {
+      if (previewReq === call) finishPreview();
+    }
+  }
+
+  function summary(plan) {
+    const counts = { file: 0, review: 0, defer: 0, fail: 0, duplicate: 0 };
+    for (const entry of plan.items ?? []) {
+      if (entry.action in counts) counts[entry.action]++;
+      if (entry.action === "file" && entry.classification?.needs_review) counts.review++;
+    }
+    const skipped = plan.skipped_paths?.length ? ` Skipped unreadable: ${plan.skipped_paths.join(", ")}.` : "";
+    return `Preview ready (no files changed): ${counts.file} to file (${counts.review} for review), ${counts.defer} deferred, ${counts.fail} not available, ${counts.duplicate} duplicates.${skipped}`;
+  }
+
+  previewButton.addEventListener("click", () => {
     if (applying) return;
     if (previewReq) {
       cancelPreview();
       return;
     }
-    plan = undefined;
-    results.replaceChildren();
-    applyButton.disabled = true;
-    includeFailed.disabled = true;
-    status.textContent = "Extracting metadata and classifying…";
-    previewButton.textContent = "Cancel extraction";
-    const req = Call.ByName("main.BookmarkView.PreviewEnrich", includeFailed.checked);
-    previewReq = req;
-    try {
-      const response = await req;
-      if (previewReq !== req || !dialog.open) return;
-      plan = response;
-      const items = plan.items ?? [];
-      const drafts = readDrafts();
-      for (const entry of items) entry.choice = restoreChoice(entry, drafts[entry.item.path]);
-      const counts = { file: 0, review: 0, defer: 0, fail: 0, duplicate: 0 };
-      for (const entry of items) {
-        if (entry.action === "file") {
-          counts.file++;
-          if (entry.classification?.needs_review) counts.review++;
-        } else if (entry.action in counts) {
-          counts[entry.action]++;
-        }
-      }
-      const skipped = plan.skipped_paths?.length ? ` Skipped unreadable: ${plan.skipped_paths.join(", ")}.` : "";
-      status.textContent = `Preview ready (no files changed): ${counts.file} to file (${counts.review} for review), ${counts.defer} deferred, ${counts.fail} fetch failures, ${counts.duplicate} duplicates.${skipped}`;
-      renderPlan();
-    } catch (error) {
-      if (previewReq === req && dialog.open) status.textContent = `Could not preview enrichment: ${error.message}`;
-    } finally {
-      if (previewReq === req) finishPreview();
-    }
+    void load(Call.ByName("main.BookmarkView.PreviewEnrich", includeFailed.checked, []), "Extracting metadata and classifying…", summary);
   });
+
+  listButton.addEventListener("click", () => {
+    if (applying || previewReq) return;
+    void load(Call.ByName("main.BookmarkView.ListFailed"), "Reading the failure records…",
+      plan => plan.items?.length ? `${plan.items.length} failed captures. No page was requested. Select captures to retry them, file them, or move them to Trash.` : "There are no failed captures.");
+  });
+
+  retryButton.addEventListener("click", () => {
+    if (applying || previewReq) return;
+    const paths = selected().filter(entry => entry.failure_kind).map(entry => entry.item.path);
+    if (!paths.length) return;
+    void load(Call.ByName("main.BookmarkView.PreviewEnrich", true, paths), `Retrying ${paths.length} capture${paths.length === 1 ? "" : "s"}…`, plan => {
+      const loaded = plan.items.filter(entry => paths.includes(entry.item.path) && !entry.action.startsWith("fail")).length;
+      return `Retried ${paths.length}: ${loaded} can be read now, ${paths.length - loaded} still failed. No files changed.`;
+    }, true);
+  });
+
+  kindFilter.addEventListener("change", renderPlan);
 
   applyButton.addEventListener("click", async () => {
     if (applying || previewReq || !plan) return;
@@ -283,10 +366,12 @@ export function initEnrich(loadData) {
     applyButton.disabled = true;
     includeFailed.disabled = true;
     closeButton.disabled = true;
+    kindFilter.disabled = true;
+    updateApply();
     for (const node of results.querySelectorAll("input, textarea, select")) node.disabled = true;
     status.textContent = "Applying enrichment…";
 
-    const totals = { filed: 0, review: 0, failed: 0, duplicates: 0, errors: 0 };
+    const totals = { filed: 0, review: 0, failed: 0, duplicates: 0, trashed: 0, errors: 0 };
     const skipped = (plan.items ?? []).filter(entry => entry.apply).length - work.length;
     const batch = crypto.randomUUID(); // one undo reverses this whole run
     try {
@@ -303,6 +388,8 @@ export function initEnrich(loadData) {
             totals.failed++;
           } else if (result.status === "duplicate") {
             totals.duplicates++;
+          } else if (result.status === "trashed") {
+            totals.trashed++;
           }
         } catch (error) {
           // The capture and the draft stay. A new preview reads the current file.
@@ -314,7 +401,7 @@ export function initEnrich(loadData) {
       applying = false;
       renderPlan();
       await loadData();
-      status.textContent = `Enrichment complete: ${totals.filed} filed (${totals.review} for review), ${skipped} skipped, ${totals.failed} moved to _failed/fetch, ${totals.duplicates} duplicates, ${totals.errors} errors.`;
+      status.textContent = `Enrichment complete: ${totals.filed} filed (${totals.review} for review), ${skipped} skipped, ${totals.failed} failures recorded, ${totals.duplicates} duplicates, ${totals.trashed} moved to Trash, ${totals.errors} errors.`;
     } catch (error) {
       status.textContent = `Enrichment stopped: ${error.message}`;
     } finally {
@@ -322,6 +409,7 @@ export function initEnrich(loadData) {
       previewButton.disabled = false;
       includeFailed.disabled = false;
       closeButton.disabled = false;
+      kindFilter.disabled = false;
       updateApply();
     }
   });
