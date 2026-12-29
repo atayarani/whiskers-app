@@ -45,6 +45,10 @@ func TestToolTextIsNotAPrivateNote(t *testing.T) {
 	if got := lastFailure("\n## Fetch failed (2026-05-19T01:43:25-07:00)\n\n" + pythonTrace); got != "httpx.RemoteProtocolError: Server disconnected." {
 		t.Fatalf("traceback reason %q", got)
 	}
+	dns := "\n## Fetch failed (2026-05-19T01:43:25-07:00)\n\n" + strings.Replace(pythonTrace, "httpcore.RemoteProtocolError: Server disconnected.", "socket.gaierror: [Errno 8] nodename nor servname provided, or not known", 1)
+	if rest := strings.TrimSpace(stripFailureStamps(dns)); rest != "" {
+		t.Fatalf("a DNS traceback was kept: %q", rest)
+	}
 	for _, note := range []string{
 		"MY NOTE\n",
 		"## Fetch failed (yesterday)\n\nMY NOTE\n",

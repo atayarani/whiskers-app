@@ -64,8 +64,11 @@ export function restoreChoice(entry, draft) {
     // select the outcome of the retry.
     fields.include = false;
   }
-  // Profile text must not stay when this preview offers no profile, or another one.
+  // Profile text must not stay when this preview offers no profile, or another one. The user confirmed
+  // the profile, not the post.
   if (fields.profile && draft.profileURL !== entry.meta?.profile_url) {
+    fields.include = false;
+    delete fields.confirmed;
     delete fields.profile;
     delete fields.title;
     delete fields.description;

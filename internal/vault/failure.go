@@ -65,7 +65,7 @@ var toolSection = func() *regexp.Regexp {
 	const (
 		eol       = `\r?\n`
 		end       = `(?:\r?\n|\z)`
-		traceback = `Traceback \(most recent call last\):` + eol + `(?:[ \t][^\r\n]*` + eol + `)+(?:(?:[A-Za-z_]\w*\.)+[A-Z]\w*|\w*(?:Error|Exception|Exit|Interrupt))(?::[^\r\n]*)?` + end
+		traceback = `Traceback \(most recent call last\):` + eol + `(?:[ \t][^\r\n]*` + eol + `)+(?:(?:[A-Za-z_]\w*\.)+[A-Z]\w*|socket\.(?:gaierror|herror|timeout)|\w*(?:Error|Exception|Exit|Interrupt))(?::[^\r\n]*)?` + end
 		chain     = eol + `(?:The above exception was the direct cause of the following exception|During handling of the above exception, another exception occurred):` + eol + eol
 	)
 	return regexp.MustCompile(`(?m)^## (Fetch failed|Enricher response missing) \([0-9T:.+Z-]+\)` + eol + eol +

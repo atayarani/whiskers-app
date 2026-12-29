@@ -58,12 +58,13 @@ test("a confirmation stays with the folder that the user saw", () => {
 });
 
 test("profile text is dropped when the profile is no longer offered", () => {
-  const draft = draftOf(filed, useProfile(filed, initialChoice(filed), true));
-  assert.equal(restoreChoice(filed, draft).title, "@sam");
+  const draft = draftOf(filed, { ...useProfile(filed, initialChoice(filed), true), collection: "people", confirmed: true });
+  const same = restoreChoice(filed, draft);
+  assert.deepEqual([same.title, same.include, same.confirmed], ["@sam", true, true]);
   const blocked = { ...filed, meta: {}, apply: { ...filed.apply, title: "Instagram post" } };
   const restored = restoreChoice(blocked, draft);
   assert.equal(restored.title, "Instagram post");
-  assert.equal(restored.profile, false);
+  assert.deepEqual([restored.profile, restored.include, restored.confirmed], [false, false, false]);
 });
 
 const draft = { path: "_failed/fetch/a.md", revision: "r1", action: "file", title: "Example guide (example.test)", tags: [], needs_review: true, confidence: 0.2 };
