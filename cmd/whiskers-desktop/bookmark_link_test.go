@@ -54,3 +54,25 @@ func TestBookmarkLink(t *testing.T) {
 		t.Fatalf("expected no match: %+v, %v", result, err)
 	}
 }
+
+func TestBookmarkLinkFindsTheSamePage(t *testing.T) {
+	bookmarks := `{"url":"https://example.com/a/","path":"_trash/a.md","kind":"trash"},{"url":"https://example.com/a","path":"guides/a.md","kind":"filed"},
+		{"url":"https://example.com/b?x=1#y","path":"guides/b.md","kind":"filed"},{"url":"https://example.com/b/?x=1#y","path":"_inbox/b.md","kind":"inbox"},
+		{"url":"https://example.com/c/","path":"_trash/c.md","kind":"trash"},{"url":"https://Example.com/D","path":"guides/d.md","kind":"filed"},{"url":"https://example.com/e//","path":"guides/e.md","kind":"filed"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"vault":"/fixture","bookmarks":[`+bookmarks+`]}`)
+	}))
+	defer server.Close()
+	view := newBookmarkView(server.URL, "/fixture", "")
+	for address, want := range map[string]string{
+		"https://example.com/a/": "guides/a.md", "https://example.com/a": "guides/a.md", // never the copy in Trash
+		"https://example.com/b/?x=1#y": "_inbox/b.md", "https://example.com/b?x=1#y": "guides/b.md", // the exact address first
+		"https://example.com/c": "_trash/c.md", "https://example.com/D/": "guides/d.md", "https://example.com/e/": "", "https://example.com/e//": "guides/e.md", "https://example.com/a/b": "", "https://example.com/b/?x=1": "",
+	} {
+		digest := addressDigest(address)
+		view.bookmarkLink.Store(&digest)
+		if result, err := view.Load(t.Context()); err != nil || result.LinkedPath == nil || *result.LinkedPath != want {
+			t.Errorf("%s: got %v (%v), want %q", address, result.LinkedPath, err, want)
+		}
+	}
+}

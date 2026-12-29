@@ -76,8 +76,8 @@ func (v *Vault) FileCapture(name, revision, collection string, tags []string) (s
 		return "", ErrMoveConflict
 	}
 	for i, other := range data.Bookmarks {
-		if i != idx && other.Kind != "trash" && other.URL == b.URL {
-			return "", ErrMoveConflict
+		if i != idx && other.Kind != "trash" && pageKey(other.URL) == pageKey(b.URL) {
+			return "", ErrDuplicateURL
 		}
 	}
 	options, err := v.filingOptions(data.Collections)

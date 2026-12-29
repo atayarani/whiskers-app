@@ -46,7 +46,7 @@ func (v *Vault) QueueRaindropBatch(ctx context.Context, batch RaindropPlan) ([]R
 
 	seen := make(map[string]bool, len(data.Bookmarks))
 	for _, bookmark := range data.Bookmarks {
-		seen[bookmark.URL] = true
+		seen[pageKey(bookmark.URL)] = true
 	}
 	options, optionsErr := v.filingOptions(data.Collections)
 	for _, row := range batch.Rows {
@@ -56,7 +56,7 @@ func (v *Vault) QueueRaindropBatch(ctx context.Context, batch RaindropPlan) ([]R
 		row.URL = strings.TrimSpace(row.URL)
 		status, err := v.queueRaindropRow(row, seen, options, optionsErr)
 		if status == "saved" {
-			seen[row.URL] = true
+			seen[pageKey(row.URL)] = true
 		}
 		results = append(results, queueResult(status, err))
 	}
@@ -77,7 +77,7 @@ func (v *Vault) queueRaindropRow(row RaindropRow, seen map[string]bool, options 
 	if !validCaptureURL(row.URL) {
 		return "", ErrInvalidCaptureURL
 	}
-	if seen[row.URL] {
+	if seen[pageKey(row.URL)] {
 		return "duplicate", nil
 	}
 	if optionsErr != nil && (row.Collection != "" || len(row.Tags) > 0) {

@@ -59,9 +59,10 @@ func summarizeHealth(data Snapshot, tags []TagEntry) HealthReport {
 		}
 		item := HealthBookmark{Path: b.Path, Title: b.Title}
 		if link, err := url.Parse(b.URL); err == nil {
+			// A fragment can be a place in a page, so these are only possible duplicates.
 			link.Host = strings.ToLower(link.Host)
 			link.Fragment, link.RawFragment = "", ""
-			key := link.String()
+			key := pageKey(link.String())
 			byURL[key] = append(byURL[key], item)
 		}
 		if !filed {

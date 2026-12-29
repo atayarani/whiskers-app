@@ -63,7 +63,7 @@ Use the Whiskers desktop app to browse your bookmarks:
 
 ### Save with details
 
-The popup checks the current tab’s URL when it opens. It shows whether that exact URL is already in the vault. The check does not save anything.
+The popup checks the current tab’s URL when it opens. It shows whether that page is already in the vault. Two addresses that differ only by a final slash, such as `https://example.com/page` and `https://example.com/page/`, are the same page. A different query or `#section` is another page. The check does not save anything.
 
 Select **Open in Whiskers** when the popup finds a match. Chrome can ask permission to open the desktop app. The link passes only a SHA-256 URL digest, not the page URL or a bearer token. Whiskers reads its current vault, selects the matching bookmark, and does not edit the vault or open the website. If the portable app asks for a vault, choose the vault that contains the bookmark. The bookmark can also be in the inbox or Trash. The test extension requires a bundled **Whiskers Test** app. Open the updated app from Finder once if Chrome cannot find it.
 
@@ -190,7 +190,7 @@ The script creates a private desktop token next to the capture token, adds it to
 
 ## Undo a change
 
-The sidebar shows **Undo** with the latest change, such as an edit, a move, a bulk tag change, or one enrichment run. Select it, and then select **Confirm**. Undo restores the previous text of every file that the change touched. It does nothing if one of those files has changed since. The companion keeps the last 20 changes in memory, so a restart clears them. Chrome captures are not included.
+The sidebar shows **Undo** with the latest change, such as an edit, a move, a bulk tag change, or one enrichment run. A run with different kinds of changes is shown as a group. Select it, and then select **Confirm**. Undo restores the previous text of every file that the change touched. It does nothing if one of those files has changed since. The companion keeps the last 20 changes in memory, so a restart clears them. Chrome captures are not included.
 
 If the vault is a Git repository, the sidebar also shows the number of uncommitted files and unpushed commits. Whiskers never fetches, commits, or pushes. The portable DMG app does not show this, because Git can run programs that a repository names.
 

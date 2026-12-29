@@ -97,7 +97,11 @@ func (v *Vault) Edit(name, revision string, changes BookmarkChanges) error {
 		if !validCaptureURL(link) {
 			return ErrInvalidCaptureURL
 		}
-		if slices.ContainsFunc(data.Bookmarks, func(other Bookmark) bool { return other.Path != b.Path && other.URL == link }) {
+		// Within one page, only an identical address outside Trash is a conflict.
+		samePage := pageKey(link) == pageKey(b.URL)
+		if slices.ContainsFunc(data.Bookmarks, func(other Bookmark) bool {
+			return other.Path != b.Path && pageKey(other.URL) == pageKey(link) && (!samePage || other.Kind != "trash" && other.URL == link)
+		}) {
 			return ErrDuplicateURL
 		}
 		fields["url"] = link

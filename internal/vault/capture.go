@@ -41,16 +41,24 @@ func validCaptureURL(rawURL string) bool {
 	})
 }
 
+// captureMatch finds a saved bookmark for the page. A record in Trash counts only when no other exists.
 func captureMatch(data Snapshot, rawURL string) string {
+	match, key := "", pageKey(rawURL)
 	for _, bookmark := range data.Bookmarks {
-		if bookmark.URL == rawURL {
+		if pageKey(bookmark.URL) != key {
+			continue
+		}
+		if bookmark.Kind != "trash" {
 			return bookmark.Path
 		}
+		if match == "" {
+			match = bookmark.Path
+		}
 	}
-	return ""
+	return match
 }
 
-// CaptureExists checks the same URL and records as Capture without writing.
+// CaptureExists checks the same page and records as Capture without writing.
 func (v *Vault) CaptureExists(rawURL string) (bool, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if !validCaptureURL(rawURL) {

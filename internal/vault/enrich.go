@@ -237,8 +237,8 @@ func (v *Vault) EnrichQueue(includeFailed bool) (EnrichQueue, error) {
 	filedByURL := map[string]string{}
 	for _, b := range data.Bookmarks {
 		if b.Kind == "filed" && userCollection(data, b.Collection) {
-			if _, exists := filedByURL[b.URL]; !exists {
-				filedByURL[b.URL] = b.Path
+			if _, exists := filedByURL[pageKey(b.URL)]; !exists {
+				filedByURL[pageKey(b.URL)] = b.Path
 			}
 		}
 	}
@@ -309,7 +309,7 @@ func (v *Vault) EnrichQueue(includeFailed bool) (EnrichQueue, error) {
 				ImportedCollection: fm.ImportedCollection,
 				ImportedTags:       importedTags,
 				SearchConsent:      evaluateSearchConsent(fm.URL, fm.WebSearch, allowlist),
-				ExistingFiledPath:  filedByURL[fm.URL],
+				ExistingFiledPath:  filedByURL[pageKey(fm.URL)],
 				HasPrivateNotes:    hasNotes,
 				FailureCount:       strings.Count(managed, "## Fetch failed ("),
 				LastFailure:        reason,
@@ -375,7 +375,7 @@ func planCaptures(queue EnrichQueue, load func([]ExtractTarget, []int) ([]PageMe
 	plans := make([]EnrichPlanItem, len(queue.Items))
 	var fetchIndices []int
 	var targets []ExtractTarget
-	seenQueued := map[string]string{}
+	seenURL, seenPage := map[string]string{}, map[string]string{}
 	for i, item := range queue.Items {
 		plans[i].Item = item
 		if item.ExistingFiledPath != "" {
@@ -388,7 +388,14 @@ func planCaptures(queue EnrichQueue, load func([]ExtractTarget, []int) ([]PageMe
 			}
 			continue
 		}
-		if earlier, exists := seenQueued[item.URL]; exists {
+		// One address of a page can fail while the other works, so a retry of a failed capture ignores
+		// only the same address.
+		failed := item.SourceQueue == "failed"
+		earlier, exists := seenURL[item.URL]
+		if !exists && !failed {
+			earlier, exists = seenPage[pageKey(item.URL)]
+		}
+		if exists {
 			plans[i].Action = "defer"
 			plans[i].Meta = PageMetadata{URL: item.URL, Title: item.Title, Outcome: "duplicate"}
 			plans[i].Classification = Classification{
@@ -399,7 +406,10 @@ func planCaptures(queue EnrichQueue, load func([]ExtractTarget, []int) ([]PageMe
 			}
 			continue
 		}
-		seenQueued[item.URL] = item.Path
+		seenURL[item.URL] = item.Path
+		if !failed {
+			seenPage[pageKey(item.URL)] = item.Path
+		}
 		fetchIndices = append(fetchIndices, i)
 		targets = append(targets, ExtractTarget{URL: item.URL, CaptureTitle: item.Title})
 	}
@@ -642,15 +652,16 @@ func validCapturePath(p string) bool {
 }
 
 func (v *Vault) findVerifiedFiledURL(data Snapshot, rawURL string) string {
+	key := pageKey(rawURL)
 	for _, b := range data.Bookmarks {
-		if b.Kind != "filed" || !userCollection(data, b.Collection) || b.URL != rawURL {
+		if b.Kind != "filed" || !userCollection(data, b.Collection) || pageKey(b.URL) != key {
 			continue
 		}
 		raw, err := v.ReadFile(b.Path)
 		if err != nil {
 			continue
 		}
-		if _, fm, _, err := parseCaptureRecord(raw); err == nil && fm.URL == rawURL {
+		if _, fm, _, err := parseCaptureRecord(raw); err == nil && pageKey(fm.URL) == key {
 			return b.Path
 		}
 	}

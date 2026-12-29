@@ -24,7 +24,7 @@ func TestVaultHealth(t *testing.T) {
 		"guides/first.md":         "---\nurl: https://EXAMPLE.test/atlas?id=1#north\ntitle: First atlas\ntags: [maps, atlas]\nneeds_review: true\n---\n<!-- /llm-managed -->\nPrivate fixture text.\n",
 		"guides/broken.md":        "---\nurl: https://example.test/offline\nstatus: broken\nneeds_review: true\n---\n",
 		"guides/nested/README.md": "# Nested\nReference boundary.\n",
-		"guides/nested/second.md": "---\nurl: https://example.test/atlas?id=1#south\n---\nManaged description.\n",
+		"guides/nested/second.md": "---\nurl: https://example.test/atlas/?id=1#south\n---\nManaged description.\n",
 		"guides/nested/query.md":  "---\nurl: https://example.test/atlas?id=2#north\n---\nA separate page.\n",
 		"empty/README.md":         "# Empty\nEmpty boundary.\n",
 		"empty/unreadable.md":     "---\nurl: [\n---\n",

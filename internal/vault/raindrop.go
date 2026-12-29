@@ -40,7 +40,7 @@ func PreviewRaindrop(source string, existing []Bookmark) ([]RaindropRow, error) 
 	}
 	seen := make(map[string]bool, len(existing))
 	for _, bookmark := range existing {
-		seen[bookmark.URL] = true
+		seen[pageKey(bookmark.URL)] = true
 	}
 	rows := []RaindropRow{}
 	var folders []string
@@ -177,13 +177,13 @@ func raindropStatus(raw string, seen map[string]bool) (string, string) {
 	if !validCaptureURL(raw) {
 		return "invalid", "Invalid HTTP or HTTPS URL"
 	}
-	status, present := seen[raw]
+	status, present := seen[pageKey(raw)]
 	if present {
 		if status {
 			return "duplicate", "Already in the vault"
 		}
 		return "duplicate", "Earlier in this export"
 	}
-	seen[raw] = false
+	seen[pageKey(raw)] = false
 	return "new", ""
 }

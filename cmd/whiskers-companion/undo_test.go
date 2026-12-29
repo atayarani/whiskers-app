@@ -146,6 +146,15 @@ func TestUndo(t *testing.T) {
 	undo(http.StatusOK)
 	restored("batch")
 
+	// The label of a batch with different changes does not name only the last one.
+	edit("guides/one.md", "First", "mixed")
+	call(http.MethodPost, "/v1/trash", token, "mixed", map[string]any{"vault": v.Name(), "path": "guides/two.md", "revision": revision("guides/two.md")}, http.StatusNoContent)
+	if got := latest(); got["label"] != "group of changes" || got["files"] != 3.0 {
+		t.Fatalf("mixed batch status %v", got)
+	}
+	undo(http.StatusOK)
+	restored("mixed batch")
+
 	// A bulk rename changes the registry and every record.
 	preview := call(http.MethodGet, "/v1/desktop/tags?"+vaultQuery+"&action=rename&name=cli&target=shell", token, "", nil, http.StatusOK)
 	call(http.MethodPost, "/v1/desktop/tags", token, "", map[string]any{"vault": v.Name(), "action": "apply", "confirmation": preview["confirmation"]}, http.StatusOK)

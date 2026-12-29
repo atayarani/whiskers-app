@@ -165,7 +165,7 @@ body {
 
 #refresh:hover { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
 
-#add-bookmark, #open-enrich, #manage-tags, #preview-raindrop, #open-health, #open-review { margin: 8px 12px 0; }
+#add-bookmark, #open-enrich, #manage-tags, #preview-raindrop, #open-health, #open-review, #undo { margin: 8px 12px 0; }
 
 #capture-dialog, #filing-dialog, #edit-dialog, .write-dialog {
   width: min(28rem, 90vw);
@@ -176,14 +176,14 @@ body {
 }
 dialog form { display: grid; gap: 8px; }
 dialog :is(h2, p) { margin: 0; overflow-wrap: anywhere; }
-dialog :is(input, select, textarea, button), #add-bookmark, #open-enrich, #manage-tags, #preview-raindrop, #open-health, #open-review, #collection-controls button {
+dialog :is(input, select, textarea, button), #add-bookmark, #open-enrich, #manage-tags, #preview-raindrop, #open-health, #open-review, #undo, #collection-controls button {
   color: var(--fg);
   background: var(--chip-bg);
   border: 1px solid var(--border);
   padding: 5px 8px;
   font: inherit;
 }
-dialog :focus-visible, #add-bookmark:focus-visible, #manage-tags:focus-visible, #preview-raindrop:focus-visible, #open-health:focus-visible, #collection-controls :focus-visible {
+dialog :focus-visible, #add-bookmark:focus-visible, #manage-tags:focus-visible, #preview-raindrop:focus-visible, #open-health:focus-visible, #undo:focus-visible, #collection-controls :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -259,6 +259,7 @@ dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; 
   gap: 4px 10px;
 }
 
+.totals[hidden] { display: none; }
 .totals span { white-space: nowrap; }
 
 /* Sort toggle — applies to every level of the collection tree. */
@@ -836,6 +837,8 @@ main {
 #enrich-dialog { max-height: 90vh; overflow: auto; }
 #enrich-results { overflow-wrap: anywhere; }
 #enrich-results li { margin: 0 0 12px; padding: 8px; border: 1px solid var(--border); border-radius: 4px; }
+#undo { overflow-wrap: anywhere; }
+#undo-status { margin: 4px 12px 0; }
 #undo-status:empty { display: none; }
 #enrich-results p { margin: 2px 0; }
 #enrich-form > .enrich-field { display: block; margin: 8px 0; }

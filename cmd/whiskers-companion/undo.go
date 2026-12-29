@@ -85,6 +85,9 @@ func (v *companionVault) record(change vault.Change, label, batch string) {
 	if n := len(v.history); n > 0 && batch != "" && v.history[n-1].batch == batch {
 		if joined, ok := v.history[n-1].change.Then(change); ok {
 			change = joined
+			if label != v.history[n-1].Label {
+				label = "group of changes" // one kind would hide what else an undo reverses
+			}
 			v.history = v.history[:n-1]
 			if len(change.Files) == 0 {
 				return

@@ -169,7 +169,7 @@ Push only the tag for the component you want to release. The Chrome manifest ver
 2. Select **Preview Raindrop import…** in the sidebar.
 3. Choose a Raindrop HTML export in Netscape bookmark format.
 
-The preview shows new, duplicate, invalid, and skipped entries. It compares exact URLs with the current vault snapshot and with earlier entries in the export. It skips entries without a URL and links that do not use HTTP or HTTPS. It shows the exported folder, tags, and date without mapping them to the vault. It displays valid dates in UTC. The preview accepts UTF-8 exports up to 8 MiB and 10,000 entries. It never opens the links or writes to the vault.
+The preview shows new, duplicate, invalid, and skipped entries. It compares URLs with the current vault snapshot and with earlier entries in the export. It skips entries without a URL and links that do not use HTTP or HTTPS. It shows the exported folder, tags, and date without mapping them to the vault. It displays valid dates in UTC. The preview accepts UTF-8 exports up to 8 MiB and 10,000 entries. It never opens the links or writes to the vault.
 
 In a [managed companion](docs/capture.md#add-and-file-bookmarks-in-the-desktop-demo) session, the preview also lets you map tags and folders for new bookmarks. It suggests existing tag names, unambiguous tag aliases, and matching full collection paths. Choose an existing target, skip the hint, or propose a new target. For a new tag, enter its canonical name and a description. For a new collection, enter a new path and a one-line filing boundary that says what belongs there. Use a top-level path or a path under an existing collection.
 
@@ -181,7 +181,7 @@ Select **Queue approved bookmarks** to create the approved vocabulary and save t
 
 Open **Vault health…** from the sidebar. Select **Refresh report** to read the current vault again. Opening or refreshing the report does not change files or check links online.
 
-- **Possible duplicates:** Compare active filed and inbox URLs without fragments or host case. Keep the query, path, and scheme.
+- **Possible duplicates:** Compare active filed and inbox URLs without fragments, a final slash, or host case. Keep the query, path, and scheme.
 - **Missing descriptions and pending reviews:** Check active bookmarks in user collections for an empty managed description or a review flag.
 - **Unused and similar tags:** Check registered names and aliases against active filed tags. Flag similar registered names after you ignore case and separators. For names of four or more characters, also flag names one edit apart.
 - **Sparse or empty collections:** List user collections with fewer than three active bookmarks. Count nested collections separately.
