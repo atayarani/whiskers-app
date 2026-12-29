@@ -65,9 +65,9 @@ export function restoreChoice(entry, draft) {
     fields.include = false;
   }
   // Profile text must not stay when this preview offers no profile, or another one. The user confirmed
-  // the profile, not the post.
+  // the profile, not the post. Moving the capture to Trash does not depend on the profile.
   if (fields.profile && draft.profileURL !== entry.meta?.profile_url) {
-    fields.include = false;
+    if ((fields.action ?? base.action) === "file") fields.include = false;
     delete fields.confirmed;
     delete fields.profile;
     delete fields.title;

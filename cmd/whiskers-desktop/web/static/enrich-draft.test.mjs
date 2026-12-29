@@ -65,6 +65,15 @@ test("profile text is dropped when the profile is no longer offered", () => {
   const restored = restoreChoice(blocked, draft);
   assert.equal(restored.title, "Instagram post");
   assert.deepEqual([restored.profile, restored.include, restored.confirmed], [false, false, false]);
+  const alex = { ...filed, meta: { profile_url: "https://www.instagram.com/alex/" } };
+  const other = restoreChoice(alex, draft);
+  assert.deepEqual([other.profile, other.include, other.confirmed, other.title], [false, false, false, "Post by Sam"]);
+  const trash = draftOf(filed, { ...useProfile(filed, initialChoice(filed), true), action: "trash" });
+  for (const entry of [blocked, alex]) {
+    const kept = restoreChoice(entry, trash);
+    assert.deepEqual([kept.profile, kept.include, kept.action], [false, true, "trash"]);
+    assert.equal(toApply(entry, kept, ["instagram"]).apply.action, "trash");
+  }
 });
 
 const draft = { path: "_failed/fetch/a.md", revision: "r1", action: "file", title: "Example guide (example.test)", tags: [], needs_review: true, confidence: 0.2 };
