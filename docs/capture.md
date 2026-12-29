@@ -4,42 +4,18 @@ Start with the [read-only demo](../README.md#try-it-without-a-personal-vault). T
 
 ## Chrome capture for a personal vault
 
-These commands use the vault from the [setup instructions](../README.md#use-your-own-vault). Run them from the source checkout. Chrome capture does not require the desktop window. The DMG app does not start the capture service. Build the standalone companion for these commands.
+Use the vault from the [setup instructions](../README.md#use-your-own-vault). Run `make setup` and `make start` as described in [macOS companion operations](#macos-companion-operations). Neither the desktop window nor the DMG app starts the capture service.
 
-1. Create private state for the capture token. Use a new directory. Keep the token file separate from the extension files.
-
-   ```sh
-   (
-     set -eu
-     umask 077
-     state="$HOME/.local/state/whiskers"
-     mkdir -p "$(dirname "$state")"
-     mkdir "$state"
-     openssl rand -hex 32 > "$state/capture-token"
-   )
-   ```
-
-   Use the [local or GitHub Actions build](../README.md#build-the-app-and-the-chrome-extension). Use a permanent directory for the unpacked files.
-
-2. Open `chrome://extensions` in Chrome.
-3. Enable **Developer mode**.
-4. Select **Load unpacked** and choose the build directory that contains `manifest.json`.
-5. Verify the name **Whiskers Bookmarks (Go)** and ID `gbojakjodplhoeahhcjmgiedebppfegn`.
-6. Stop the read-only companion on port `9876`.
-7. Start the capture companion. Use this command again after a restart.
-
-   ```sh
-   env -u WHISKERS_CAPTURE_TOKEN -u WHISKERS_DESKTOP_TOKEN \
-     WHISKERS_CAPTURE_ORIGIN=chrome-extension://gbojakjodplhoeahhcjmgiedebppfegn \
-     ./whiskers-companion -port 9876 -live-vault "$HOME/Whiskers Vault" \
-       -capture-token-file "$HOME/.local/state/whiskers/capture-token"
-   ```
-
-8. Open the popup and expand **Settings**.
-9. Enter the 64 hexadecimal characters from the private token file. Select **Save token**. Avoid shared clipboards and clipboard history.
-10. Check that **Settings** reports paired status and a connected Go companion on `127.0.0.1:9876`.
-11. Select **Save this page** on an unbookmarked HTTP or HTTPS page. Expect **Saved to inbox.**
-12. Repeat the save. Expect **This URL is already in the vault.** Only one new Markdown file should exist in `_inbox/`.
+1. Open `chrome://extensions` in Chrome.
+2. Enable **Developer mode**.
+3. Select **Load unpacked** and choose the extension directory printed by `make setup`.
+4. Verify the name **Whiskers Bookmarks (Go)** and ID `gbojakjodplhoeahhcjmgiedebppfegn`.
+5. Open **Settings** in the popup.
+6. Enter the 64 hexadecimal characters from `~/.local/state/whiskers/capture-token`.
+7. Select **Save token**.
+8. Check the paired status and connection to `127.0.0.1:9876`.
+9. Select **Save this page** on an unbookmarked HTTP or HTTPS page. Expect **Saved to inbox.**
+10. Repeat the save. Expect **This URL is already in the vault.** Only one new Markdown file should exist in `_inbox/`.
 
 The generated extension uses port `9876`. The source `extension/` is the separate **test** extension on `9877`. Its unpacked ID depends on the installation path. Do not pair one with the other's token.
 
@@ -49,29 +25,29 @@ Open **Settings** in the Chrome extension popup to view whether a capture token 
 
 Open **Settings** in the Whiskers desktop sidebar to see whether the window uses the portable one-shot reader or the Go companion, along with the expected vault path and connection status. Select **Check companion** (or **Reload snapshot** in the portable app) to retest the connection. Neither settings panel displays tokens.
 
-### Run the Go companion at login (macOS LaunchAgent)
+### macOS companion operations
 
-For persistent Chrome capture on macOS, stage a private LaunchAgent for the Go companion instead of running the legacy Python bookmark server. Keep the companion binary, `capture-token`, and logs under a mode `0700` state directory such as `$HOME/.local/state/whiskers`, and pass `-capture-token-file` so the token never appears in the plist.
+Run the commands from the checkout. Stop any foreground companion on port `9876` before starting the LaunchAgent.
 
-1. Copy the built `whiskers-companion` binary into `$HOME/.local/state/whiskers/whiskers-companion` (`chmod 700`).
-2. Create `$HOME/Library/LaunchAgents/local.whiskers-companion.plist` with `Label` `local.whiskers-companion`, `RunAtLoad` and `KeepAlive` set to `true`, `EnvironmentVariables.WHISKERS_CAPTURE_ORIGIN` set to `chrome-extension://gbojakjodplhoeahhcjmgiedebppfegn`, and `ProgramArguments`:
-   - `$HOME/.local/state/whiskers/whiskers-companion`
-   - `-port` `9876`
-   - `-live-vault` `$HOME/Whiskers Vault`
-   - `-capture-token-file` `$HOME/.local/state/whiskers/capture-token`
-3. Load, check, reload, or remove the service with `launchctl`:
+```sh
+make setup
+make start
+```
 
-   ```sh
-   domain="gui/$(id -u)"
-   plist="$HOME/Library/LaunchAgents/local.whiskers-companion.plist"
-   service="$domain/local.whiskers-companion"
+`make setup` builds the companion and installs `~/Library/LaunchAgents/local.whiskers-companion.plist` without loading it. It builds the extension into `~/.local/share/whiskers/extension` and creates a private `capture-token` file if needed. Setup preserves an existing plist, including any desktop editing settings, and does not replace the token.
 
-   launchctl bootstrap "$domain" "$plist"                                      # start
-   launchctl print "$service"                                                  # service status
-   curl --noproxy '*' -fsS http://127.0.0.1:9876/bookmarks.json > /dev/null    # API check
-   launchctl kickstart -k "$service"                                           # reload
-   launchctl bootout "$service" && rm -f "$plist"                              # uninstall
-   ```
+The default vault is `~/Whiskers Vault`. For the first setup with a different vault, run `make setup WHISKERS_VAULT=/absolute/path/to/vault`. To change an existing LaunchAgent, run `make stop` before editing its plist.
+
+`make start` returns while the companion runs in the background. The installed LaunchAgent also starts at login. Run `make status` to inspect the service, `make logs` to read the companion log, or `make stop` to unload it until the next start or login. If an existing plist uses different log paths, use the paths in that plist.
+
+You can still run the companion in the foreground for troubleshooting:
+
+```sh
+env -u WHISKERS_CAPTURE_TOKEN -u WHISKERS_DESKTOP_TOKEN \
+  WHISKERS_CAPTURE_ORIGIN=chrome-extension://gbojakjodplhoeahhcjmgiedebppfegn \
+  "$HOME/.local/state/whiskers/whiskers-companion" -port 9876 -live-vault "$HOME/Whiskers Vault" \
+    -capture-token-file "$HOME/.local/state/whiskers/capture-token"
+```
 
 If your vault is under `~/Documents/` and the companion log reports a permission error, grant Files and Folders access for the companion binary in **System Settings → Privacy & Security**.
 

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const { createHash, webcrypto } = require("node:crypto");
-const { mkdtempSync, readdirSync, readFileSync, rmSync } = require("node:fs");
+const { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
@@ -35,6 +35,48 @@ test("Go extension builds with a stable ID and uses port 9876", async (t) => {
   assert.doesNotMatch(builtHTML, /9877|test companion/i);
   assert.doesNotMatch(builtJS, /9877|test companion/i);
   await checkPopup(builtJS, 9876, "Go");
+});
+
+test("capture setup stages a private LaunchAgent without loading it", { skip: process.platform !== "darwin" }, (t) => {
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "whiskers-capture-test-")));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const data = join(tmp, "test vault");
+  mkdirSync(data);
+  mkdirSync(join(data, "_inbox"));
+  writeFileSync(join(data, "AGENTS.md"), "");
+  writeFileSync(join(tmp, "go"), '#!/bin/sh\ntest "$GOWORK $1 $2" = "off build -o" && touch "$3"\n', { mode: 0o700 });
+  writeFileSync(join(tmp, "launchctl"), '#!/bin/sh\ntouch "$HOME/loaded"\n', { mode: 0o700 });
+  const run = () => execFileSync("bash", [require.resolve("../scripts/setup-capture.sh"), data], {
+    cwd: tmp, encoding: "utf8", stdio: "pipe",
+    env: { ...process.env, HOME: tmp, PATH: `${tmp}:${process.env.PATH}` },
+  });
+
+  const output = run();
+  const state = join(tmp, ".local/state/whiskers");
+  const tokenFile = join(state, "capture-token");
+  const saved = readFileSync(tokenFile, "utf8");
+  assert.match(saved, /^[0-9a-f]{64}\n$/);
+  assert.ok(!output.includes(saved.trim()));
+  assert.equal(statSync(state).mode & 0o777, 0o700);
+  assert.equal(statSync(tokenFile).mode & 0o777, 0o600);
+  const plist = join(tmp, "Library/LaunchAgents/local.whiskers-companion.plist");
+  const readAgent = () => JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", plist], { encoding: "utf8" }));
+  const agent = readAgent();
+  assert.deepEqual(agent.ProgramArguments, [join(state, "whiskers-companion"), "-live-vault", data, "-port", "9876", "-capture-token-file", tokenFile]);
+  assert.equal(agent.EnvironmentVariables.WHISKERS_CAPTURE_ORIGIN, "chrome-extension://gbojakjodplhoeahhcjmgiedebppfegn");
+  assert.equal(agent.RunAtLoad, true);
+  assert.equal(agent.KeepAlive, true);
+  assert.equal(statSync(plist).mode & 0o777, 0o600);
+  assert.throws(() => statSync(join(tmp, "loaded")), { code: "ENOENT" });
+  assert.equal(readdirSync(join(tmp, ".local/share/whiskers/extension")).length, 7);
+  execFileSync("plutil", ["-replace", "KeepAlive", "-bool", "NO", plist]);
+  assert.match(run(), /Keeping existing LaunchAgent settings/);
+  assert.equal(readAgent().KeepAlive, false);
+  assert.equal(readFileSync(tokenFile, "utf8"), saved);
+
+  chmodSync(state, 0o755);
+  assert.throws(run, /Expected a private directory/);
+  assert.equal(readFileSync(tokenFile, "utf8"), saved);
 });
 
 async function checkPopup(script, port, label) {
