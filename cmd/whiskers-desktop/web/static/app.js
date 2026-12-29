@@ -6,6 +6,7 @@ import { initHealthCorrections } from "./health.mjs";
 import { initReviewQueue } from "./review.mjs";
 import { initEnrich } from "./enrich.mjs";
 import { initHistory } from "./history.mjs";
+import { initEditing } from "./editing.mjs";
 
 /* bm web ui — vanilla JS. No framework, no build step.
  * Single IIFE; module-scope `state` holds everything. */
@@ -559,7 +560,7 @@ import { initHistory } from "./history.mjs";
 
   // ---------- event wiring ----------
 
-  els.refresh.addEventListener("click", loadData);
+  els.refresh.addEventListener("click", reload);
 
   initTagManager(loadData);
   initRaindropPreview(() => state.canFileCapture, loadData);
@@ -1169,11 +1170,35 @@ import { initHistory } from "./history.mjs";
 
   // ---------- boot ----------
 
+  let editingMessage;
+  const startEditing = initEditing({
+    check: () => Call.ByName("main.BookmarkView.FilingOptions"),
+    enable() {
+      state.canFileCapture = true;
+      for (const button of [els.addBookmark, $("open-enrich"), $("manage-tags"), $("open-review")]) button.hidden = false;
+      if (!editingMessage) return; // The first load has not started yet.
+      if (els.moveStatus.textContent === editingMessage) els.moveStatus.hidden = true;
+      if (state.data) render();
+      else void loadData();
+    },
+    report(message) {
+      editingMessage = message;
+      report(message);
+    },
+  });
+
+  // reload also asks for the editing controls again, if they are missing.
+  let canEdit = false;
+  function reload() {
+    if (canEdit) void startEditing();
+    return loadData();
+  }
+
   $("settings-refresh").addEventListener("click", async () => {
     const button = $("settings-refresh");
     button.disabled = true;
     try {
-      await loadData();
+      await reload();
     } finally {
       button.disabled = !els.chooseVault.hidden && !state.data;
     }
@@ -1210,18 +1235,8 @@ import { initHistory } from "./history.mjs";
     Call.ByName("main.BookmarkView.CanFileCapture"),
   ]).then(async ([canManage, canChooseVault, canFileCapture]) => {
     state.canManage = canManage;
-    if (canFileCapture) {
-      try {
-        await Call.ByName("main.BookmarkView.FilingOptions");
-        state.canFileCapture = true;
-        els.addBookmark.hidden = false;
-        $("open-enrich").hidden = false;
-        $("manage-tags").hidden = false;
-        $("open-review").hidden = false;
-      } catch (error) {
-        report(error.message);
-      }
-    }
+    canEdit = canFileCapture;
+    if (canEdit) await startEditing();
     Events.On("bookmark-link", () => {
       if (!canChooseVault || state.data) void loadData();
     });
