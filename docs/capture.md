@@ -34,7 +34,7 @@ make setup
 make start
 ```
 
-`make setup` builds the companion and installs `~/Library/LaunchAgents/local.whiskers-companion.plist` without loading it. It builds the extension into `~/.local/share/whiskers/extension` and creates a private `capture-token` file if needed. Setup preserves an existing plist, including any desktop editing settings, and does not replace the token.
+`make setup` builds the companion and installs `~/Library/LaunchAgents/local.whiskers-companion.plist` without loading it. It builds the extension into `~/.local/share/whiskers/extension` and creates a private `capture-token` file if needed. Setup preserves an existing plist, including any desktop editing settings, and does not replace the token. If another LaunchAgent already runs a companion on port `9876`, setup stops and changes nothing.
 
 The default vault is `~/Whiskers Vault`. For the first setup with a different vault, run `make setup WHISKERS_VAULT=/absolute/path/to/vault`. To change an existing LaunchAgent, run `make stop` before editing its plist.
 
@@ -153,6 +153,8 @@ unset desktop_token companion_pid
 1. Select **Move to Trash** for the demo atlas.
 2. Select **Trash** in the sidebar.
 3. Select **Restore**. The file returns to `guides/maps/atlas.md`.
+
+If Trash already has a file with the same name, the second file gets a number, such as `atlas-2.md`. **Restore** keeps that name.
 
 Restore requires the original collection and refuses to overwrite a file. Reload after external edits. The companion has no permanent delete action. If a move is interrupted, the next write-enabled companion puts the original file back when it starts. Keep any `.whiskers-move-*` directory that remains, and check the companion log before you recover it by hand. Bulk changes are refused until it is gone.
 

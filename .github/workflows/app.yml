@@ -12,6 +12,8 @@ on:
       - 'go.*'
       - 'scripts/build-app.sh'
       - 'scripts/build-dmg.sh'
+      - 'scripts/setup-capture.sh'
+      - 'tests/**'
       - 'THIRD_PARTY_NOTICES.md'
       - 'LICENSE'
       - '.github/workflows/app.yml'
@@ -32,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          install_args: go
+          install_args: go node
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -43,6 +45,7 @@ jobs:
             go-${{ runner.os }}-${{ runner.arch }}-
       - run: go mod verify
       - run: go test -race ./...
+      - run: node --test tests/*.test.cjs cmd/whiskers-desktop/web/static/*.test.mjs
       - name: Build Finder installer
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then export WHISKERS_VERSION="${GITHUB_REF_NAME#app-v}"; fi

@@ -251,7 +251,7 @@ Whiskers imports colors only. The desktop and each Chrome profile save their own
 ```sh
 go mod verify
 go test -race ./...
-node --test tests/*.test.cjs
+node --test tests/*.test.cjs cmd/whiskers-desktop/web/static/*.test.mjs
 ```
 
 The tests use temporary data. Use synthetic examples in issues and pull requests. Do not attach personal bookmark files, private URLs, logs, or tokens.

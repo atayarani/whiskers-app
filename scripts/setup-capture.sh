@@ -7,6 +7,18 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 vault=$(cd -- "${1:-${WHISKERS_VAULT:-$HOME/Whiskers Vault}}" && pwd -P)
 [[ -f "$vault/AGENTS.md" && -d "$vault/_inbox" ]] || { echo "Expected AGENTS.md and _inbox in $vault" >&2; exit 1; }
 
+label=local.whiskers-companion
+agent="$HOME/Library/LaunchAgents/$label.plist"
+# Two companions on one port would compete at each login.
+for other in "$HOME/Library/LaunchAgents"/*.plist; do
+  [[ -f "$other" && "$other" != "$agent" ]] || continue
+  args=$(plutil -extract ProgramArguments json -o - "$other" 2>/dev/null) || continue
+  if [[ "$args" =~ whiskers-companion.*[^0-9]9876[^0-9] ]]; then
+    printf 'Another Whiskers companion already uses port 9876: %s\nNothing was changed. Unload and remove that LaunchAgent before you set up a new one.\n' "$other" >&2
+    exit 1
+  fi
+done
+
 state="$HOME/.local/state/whiskers"
 extension="$HOME/.local/share/whiskers/extension"
 token="$state/capture-token"
@@ -34,8 +46,6 @@ for file in manifest.json popup.html popup.js popup.css ghostty.mjs palette.mjs 
 done
 
 id=gbojakjodplhoeahhcjmgiedebppfegn
-label=local.whiskers-companion
-agent="$HOME/Library/LaunchAgents/$label.plist"
 binary="$state/whiskers-companion"
 mkdir -p -- "$(dirname -- "$agent")"
 if [[ -L "$agent" || -L "$binary" || ( -e "$binary" && ! -f "$binary" ) ]]; then

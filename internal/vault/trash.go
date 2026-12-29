@@ -99,7 +99,14 @@ func (v *Vault) move(name, revision string, restore bool) error {
 	if !info.IsDir() {
 		return ErrMoveConflict
 	}
-	return v.moveFile(b, path.Join(dir, path.Base(b.Path)), func(raw []byte) ([]byte, error) {
+	destination := path.Join(dir, path.Base(b.Path))
+	if !restore {
+		// Copies of one page in two collections often have the same file name.
+		if destination, err = v.freePath(dir, path.Base(b.Path)); err != nil {
+			return err
+		}
+	}
+	return v.moveFile(b, destination, func(raw []byte) ([]byte, error) {
 		return updateTrashFields(raw, b.Collection, restore)
 	})
 }

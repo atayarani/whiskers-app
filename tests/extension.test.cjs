@@ -51,6 +51,18 @@ test("capture setup stages a private LaunchAgent without loading it", { skip: pr
     env: { ...process.env, HOME: tmp, PATH: `${tmp}:${process.env.PATH}` },
   });
 
+  // Another companion on the same port stops the setup before it changes anything.
+  const agents = join(tmp, "Library/LaunchAgents");
+  mkdirSync(agents, { recursive: true });
+  const other = join(agents, "local.other.plist");
+  const useOther = args => writeFileSync(other, JSON.stringify({ Label: "local.other", ProgramArguments: args }));
+  for (const port of [["-port", "9876"], ["-port=9876"]]) {
+    useOther(["/opt/whiskers-companion", ...port]);
+    assert.throws(run, error => error.stderr.includes(`already uses port 9876: ${other}`));
+  }
+  assert.throws(() => statSync(join(tmp, ".local")), { code: "ENOENT" });
+  useOther(["/opt/whiskers-companion", "-port", "9877"]);
+
   const output = run();
   const state = join(tmp, ".local/state/whiskers");
   const tokenFile = join(state, "capture-token");
