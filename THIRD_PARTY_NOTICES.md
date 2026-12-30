@@ -18,6 +18,11 @@ The desktop web interface in `cmd/whiskers-desktop/web/` was adapted from the au
 `extension/palette.mjs` contains Desktop Kit's [Ghostty parser](https://github.com/atayarani/desktop-kit/blob/d74cd553a5f8b7452e52110d5d96bfc060a5975e/web/appearance/ghostty.mjs).
 The file includes the MIT License and copyright notice.
 
+## Shared tag helpers
+
+`cmd/whiskers-desktop/web/static/tags.mjs` contains Desktop Kit `v0.4.0`'s [tag helpers](https://github.com/atayarani/desktop-kit/blob/b3214d4a307a556ef1109a3033513f183bd8ad3a/web/tags/tags.mjs).
+The file includes the MIT License and copyright notice.
+
 ## Go module dependencies
 
 The source checkout does not contain binaries. The app build includes the Go toolchain notices and the notices for the modules it compiles.

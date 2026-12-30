@@ -7,6 +7,8 @@ import { initReviewQueue } from "./review.mjs";
 import { initEnrich } from "./enrich.mjs";
 import { initHistory } from "./history.mjs";
 import { initEditing } from "./editing.mjs";
+// Desktop Kit v0.4.0 (b3214d4) · web/tags/tags.mjs
+import { createTagFilterState } from "./tags.mjs";
 
 /* bm web ui — vanilla JS. No framework, no build step.
  * Single IIFE; module-scope `state` holds everything. */
@@ -23,7 +25,7 @@ import { initEditing } from "./editing.mjs";
     moving: false,
     selectedCollection: null,  // null = all
     search: "",
-    selectedTags: new Set(),
+    selectedTags: createTagFilterState(),
     viz: "list",
     sidebarCollapsed: localStorage.getItem("bm-sidebar-collapsed") === "1",
     // Set of parent-collection paths whose nested children are currently
@@ -206,7 +208,7 @@ import { initEditing } from "./editing.mjs";
         if (!hay.includes(search)) return false;
       }
       if (tagFilter.size > 0) {
-        for (const t of tagFilter) if (!b.tags.includes(t)) return false;
+        for (const t of tagFilter.includes()) if (!b.tags.includes(t)) return false;
       }
       return true;
     });
@@ -352,7 +354,7 @@ import { initEditing } from "./editing.mjs";
     if (state.search) {
       chips.push(`<span class="filter-chip" data-clear="search">search: "${escapeHTML(state.search)}"</span>`);
     }
-    for (const t of state.selectedTags) {
+    for (const t of state.selectedTags.includes()) {
       chips.push(`<span class="filter-chip" data-clear-tag="${escapeHTML(t)}">tag: ${escapeHTML(t)}</span>`);
     }
     const n = filteredBookmarks().length;
@@ -562,7 +564,9 @@ import { initEditing } from "./editing.mjs";
 
   els.refresh.addEventListener("click", reload);
 
-  initTagManager(loadData);
+  initTagManager(loadData, (action, source, target) => {
+    state.selectedTags.applyChange(action, source, target);
+  });
   initRaindropPreview(() => state.canFileCapture, loadData);
   initHealthCorrections(() => state.canFileCapture, loadData);
   initReviewQueue(loadData);
@@ -667,9 +671,7 @@ import { initEditing } from "./editing.mjs";
   document.addEventListener("click", (e) => {
     const tagEl = e.target.closest("[data-tag]");
     if (tagEl) {
-      const t = tagEl.dataset.tag;
-      if (state.selectedTags.has(t)) state.selectedTags.delete(t);
-      else state.selectedTags.add(t);
+      state.selectedTags.toggle(tagEl.dataset.tag);
       render();
       return;
     }
@@ -699,7 +701,7 @@ import { initEditing } from "./editing.mjs";
     }
     const clearTag = e.target.closest("[data-clear-tag]");
     if (clearTag) {
-      state.selectedTags.delete(clearTag.dataset.clearTag);
+      state.selectedTags.remove(clearTag.dataset.clearTag);
       render();
       return;
     }
