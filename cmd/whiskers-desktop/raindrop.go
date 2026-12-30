@@ -92,5 +92,5 @@ func (v *BookmarkView) QueueRaindropBatch(ctx context.Context, batch vault.Raind
 	return v.sendDesktop(ctx, v.client, http.MethodPost, "raindrop", struct {
 		Vault string `json:"vault"`
 		vault.RaindropPlan
-	}{v.vault, batch}, undoID)
+	}{v.vault(), batch}, undoID)
 }

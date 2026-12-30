@@ -28,6 +28,15 @@ mv "$stage/build/whiskers-companion" "$contents/Helpers/"
 mv "$stage/build/LICENSE" "$stage/build/THIRD_PARTY_NOTICES.md" "$stage/build/licenses" "$contents/Resources/"
 ln -s /Applications "$image/Applications"
 
+iconset="$stage/AppIcon.iconset"
+mkdir "$iconset"
+sips -s format png "$repo/cmd/whiskers-desktop/app-icon.svg" --out "$stage/icon.png" >/dev/null
+for size in 16 32 128 256 512; do
+  sips -z "$size" "$size" "$stage/icon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  sips -z "$((size * 2))" "$((size * 2))" "$stage/icon.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
+
 cat > "$contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -36,10 +45,11 @@ cat > "$contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>whiskers-desktop</string>
   <key>CFBundleIdentifier</key><string>io.github.atayarani.whiskers</string>
   <key>CFBundleName</key><string>Whiskers</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleTypeRole</key><string>Viewer</string>
-    <key>CFBundleURLSchemes</key><array><string>whiskers</string></array>
+    <key>CFBundleURLSchemes</key><array><string>whiskers</string><string>whiskers-test</string></array>
   </dict></array>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>

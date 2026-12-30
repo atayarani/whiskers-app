@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -40,7 +42,7 @@ func TestBookmarkLink(t *testing.T) {
 	if _, err := view.Load(t.Context()); err == nil {
 		t.Fatal("accepted a different vault")
 	}
-	view.vault = "/fixture"
+	view.session().vault = "/fixture"
 	result, err := view.Load(t.Context())
 	if err != nil || result.LinkedPath == nil || *result.LinkedPath != "_trash/exact.md" || string(result.Snapshot) != snapshot {
 		t.Fatalf("wrong match: %+v, %v", result, err)
@@ -73,6 +75,21 @@ func TestBookmarkLinkFindsTheSamePage(t *testing.T) {
 		view.bookmarkLink.Store(&digest)
 		if result, err := view.Load(t.Context()); err != nil || result.LinkedPath == nil || *result.LinkedPath != want {
 			t.Errorf("%s: got %v (%v), want %q", address, result.LinkedPath, err, want)
+		}
+	}
+}
+
+// The generic app can open both vault types, so the DMG must register both schemes.
+func TestDMGRegistersEveryLinkScheme(t *testing.T) {
+	script, err := os.ReadFile("../../scripts/build-dmg.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []bool{false, true} {
+		view := &BookmarkView{}
+		view.session().test = test
+		if !strings.Contains(string(script), "<string>"+view.linkScheme()+"</string>") {
+			t.Fatalf("the DMG does not register %s://", view.linkScheme())
 		}
 	}
 }

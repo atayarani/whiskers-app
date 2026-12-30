@@ -55,6 +55,8 @@ type CollectionMergeResult struct {
 	UpdatedProps  []string              `json:"updatedProposals"`
 	SourceRemoved bool                  `json:"sourceRemoved"`
 	Failures      []BulkFailure         `json:"failures"`
+	// Remaining lists planned steps that did not run or did not finish.
+	Remaining []string `json:"remaining,omitempty"`
 }
 
 var importCollectionSeparators = regexp.MustCompile(`[^a-z0-9]+`)
@@ -175,8 +177,8 @@ func (v *Vault) PreviewCollectionMerge(from, to string) (CollectionMergePreview,
 
 // ApplyCollectionMerge revalidates every previewed file and applies the confirmed merge.
 // The caller must serialize vault writes.
-func (v *Vault) ApplyCollectionMerge(from, to string, preview CollectionMergePreview) (CollectionMergeResult, error) {
-	result := CollectionMergeResult{
+func (v *Vault) ApplyCollectionMerge(from, to string, preview CollectionMergePreview) (result CollectionMergeResult, err error) {
+	result = CollectionMergeResult{
 		Moved:        []CollectionMergeMove{},
 		UpdatedHints: []string{},
 		UpdatedProps: []string{},
@@ -199,6 +201,30 @@ func (v *Vault) ApplyCollectionMerge(from, to string, preview CollectionMergePre
 	}
 
 	movedTo := map[string]string{}
+	defer func() {
+		for _, move := range preview.Moves {
+			if _, ok := movedTo[move.From]; !ok {
+				result.Remaining = append(result.Remaining, "move "+move.From)
+			}
+		}
+		for _, hint := range preview.InboxHints {
+			if !slices.Contains(result.UpdatedHints, hint.Path) {
+				result.Remaining = append(result.Remaining, "update the inbox hint in "+hint.Path)
+			}
+		}
+		for _, prop := range preview.Proposals {
+			target := prop.Path
+			if moved, ok := movedTo[prop.Path]; ok {
+				target = moved
+			}
+			if !slices.Contains(result.UpdatedProps, target) {
+				result.Remaining = append(result.Remaining, "update the proposal in "+target)
+			}
+		}
+		if preview.RemovesSource && !result.SourceRemoved {
+			result.Remaining = append(result.Remaining, "remove the source collection "+from)
+		}
+	}()
 	for _, move := range preview.Moves {
 		rev := preview.revisions[move.From]
 		dest := move.To

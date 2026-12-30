@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"flag"
@@ -25,14 +26,17 @@ func main() {
 	port := flag.Int("port", 0, "port of the companion")
 	test := flag.String("test-vault", "", "absolute path of the expected test vault")
 	live := flag.String("live-vault", "", "absolute path of the expected live vault")
+	readOnly := flag.Bool("read-only", false, "browse without any change to the vault")
 	flag.Parse()
+	if flag.NArg() != 0 {
+		log.Fatal("unexpected arguments")
+	}
+	vaultFlags := *test != "" || *live != ""
 	executable, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
 	}
 	target, err := bundledTarget(executable)
-	var token string
-	var tokenErr error
 	var view *BookmarkView
 	macOSDir := filepath.Dir(executable)
 	contents := filepath.Dir(macOSDir)
@@ -40,18 +44,31 @@ func main() {
 	portable := filepath.Base(macOSDir) == "MacOS" && filepath.Base(contents) == "Contents" && portableHelperExists(helper)
 	switch {
 	case err == nil:
-		if flag.NFlag() != 0 || flag.NArg() != 0 {
-			log.Fatal("the packaged app uses its bundled target and does not accept arguments")
+		if vaultFlags || *port != 0 {
+			log.Fatal("the packaged app uses its bundled target and accepts only -read-only")
 		}
-		if target.TokenFile != "" {
+		var token string
+		var tokenErr error
+		if target.TokenFile != "" && !*readOnly {
 			// Browse without write access if the token is not usable. Settings shows the reason.
 			token, tokenErr = privatetoken.ReadFile(target.TokenFile)
 		}
-	case errors.Is(err, os.ErrNotExist) && portable && (flag.NFlag() != 0 || flag.NArg() != 0):
-		log.Fatal("the packaged app is read-only and does not accept arguments")
-	case errors.Is(err, os.ErrNotExist) && flag.NFlag() != 0:
+		view = newTargetView(target, token)
+		view.session().tokenErr = tokenErr
+		view.session().test = target.Port == testPort
+	case errors.Is(err, os.ErrNotExist) && portable:
+		if vaultFlags {
+			log.Fatal("the packaged app accepts only -read-only and -port")
+		}
+		if *port < 0 || *port > 65535 {
+			log.Fatal("pass a valid port")
+		}
+		view = &BookmarkView{client: localClient(), portable: &portableReader{helper: helper}, port: *port, readOnly: *readOnly}
+		view.restore(context.Background())
+	case errors.Is(err, os.ErrNotExist) && vaultFlags:
+		// An explicit target never reads or changes the saved Finder preference.
 		target = desktopTarget{Port: *port, Vault: *test}
-		if (*test == "") == (*live == "") || flag.NArg() != 0 {
+		if (*test == "") == (*live == "") {
 			log.Fatal("pass -port and exactly one of -test-vault or -live-vault")
 		}
 		if *live != "" {
@@ -64,19 +81,17 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		token = os.Getenv("WHISKERS_DESKTOP_TOKEN")
-	case errors.Is(err, os.ErrNotExist) && portable:
-		view = &BookmarkView{portable: &portableReader{helper: helper}}
+		token := os.Getenv("WHISKERS_DESKTOP_TOKEN")
+		if *readOnly {
+			token = ""
+		}
+		view = newTargetView(target, token)
+		view.session().test = *test != "" || target.Port == testPort
 	default:
 		log.Fatalf("could not load the bundled target: %v", err)
 	}
-
-	title := "Whiskers"
-	if view == nil {
-		view = newBookmarkView("http://"+net.JoinHostPort("127.0.0.1", strconv.Itoa(target.Port)), filepath.Clean(target.Vault), token)
-		view.tokenErr = tokenErr
-		title += " — " + filepath.Base(target.Vault)
-	}
+	view.readOnly = *readOnly
+	defer view.close()
 	web, err := fs.Sub(frontend, "web")
 	if err != nil {
 		log.Fatal(err)
@@ -87,22 +102,20 @@ func main() {
 	assets.Handle("GET /palette.mjs", themes)
 	assets.Handle("/", application.BundledAssetFileServer(web))
 	app := application.New(application.Options{
-		Name:     "Whiskers",
-		Services: []application.Service{application.NewService(view)},
-		Assets:   application.AssetOptions{Handler: assets},
-		Mac:      application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		OnShutdown: view.close,
+		Name:       "Whiskers",
+		Services:   []application.Service{application.NewService(view)},
+		Assets:     application.AssetOptions{Handler: assets},
+		Mac:        application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 	})
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  title,
+		Title:  windowTitle(view),
 		Width:  1120,
 		Height: 760,
 	})
-	scheme := "whiskers"
-	if *test != "" || target.Port == 9877 {
-		scheme = "whiskers-test"
-	}
+	view.changed = func() { window.SetTitle(windowTitle(view)) }
 	app.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(event *application.ApplicationEvent) {
-		if digest := bookmarkLinkDigest(scheme, event.Context().URL()); digest != "" {
+		if digest := bookmarkLinkDigest(view.linkScheme(), event.Context().URL()); digest != "" {
 			view.bookmarkLink.Store(&digest)
 			window.UnMinimise()
 			window.Focus()
@@ -112,6 +125,17 @@ func main() {
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func newTargetView(target desktopTarget, token string) *BookmarkView {
+	return newBookmarkView("http://"+net.JoinHostPort("127.0.0.1", strconv.Itoa(target.Port)), filepath.Clean(target.Vault), token)
+}
+
+func windowTitle(view *BookmarkView) string {
+	if vault := view.vault(); vault != "" {
+		return "Whiskers — " + filepath.Base(vault)
+	}
+	return "Whiskers"
 }
 
 func portableHelperExists(path string) bool {

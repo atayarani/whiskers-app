@@ -50,6 +50,8 @@ type TagApplyResult struct {
 	RegistryUpdated bool          `json:"registryUpdated"`
 	UpdatedFiles    []string      `json:"updatedFiles"`
 	Failures        []BulkFailure `json:"failures"`
+	// Remaining lists planned files that were not changed and have no failure of their own.
+	Remaining []string `json:"remaining,omitempty"`
 }
 
 func (v *Vault) scanTagReferences(visit func(name, rev, field string, values []string)) ([]string, error) {
@@ -262,8 +264,8 @@ func (p TagPreview) changesByPath() ([]string, map[string][]TagReferenceChange) 
 // It writes the registry last, and only after every file succeeds. The old tag stays registered
 // after a failure or interruption, so the same change can be previewed and applied again.
 // The caller must serialize vault writes.
-func (v *Vault) ApplyTag(action, name, target string, preview TagPreview) (TagApplyResult, error) {
-	result := TagApplyResult{UpdatedFiles: []string{}, Failures: []BulkFailure{}}
+func (v *Vault) ApplyTag(action, name, target string, preview TagPreview) (result TagApplyResult, err error) {
+	result = TagApplyResult{UpdatedFiles: []string{}, Failures: []BulkFailure{}}
 	current, err := v.PreviewTag(action, name, target)
 	if err != nil {
 		return result, err
@@ -290,6 +292,14 @@ func (v *Vault) ApplyTag(action, name, target string, preview TagPreview) (TagAp
 	}
 
 	paths, changes := preview.changesByPath()
+	defer func() {
+		for _, p := range append(slices.Clone(paths), registryPath) {
+			done := slices.Contains(result.UpdatedFiles, p) || p == registryPath && result.RegistryUpdated
+			if !done && !slices.ContainsFunc(result.Failures, func(f BulkFailure) bool { return f.Path == p }) {
+				result.Remaining = append(result.Remaining, p)
+			}
+		}
+	}()
 	for _, p := range paths {
 		if err := v.moveFile(Bookmark{Path: p, Revision: preview.fileRevisions[p]}, p, func(raw []byte) ([]byte, error) {
 			return applyTagFieldUpdates(raw, changes[p])

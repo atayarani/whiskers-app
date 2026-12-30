@@ -176,7 +176,7 @@ body {
 }
 dialog form { display: grid; gap: 8px; }
 dialog :is(h2, p) { margin: 0; overflow-wrap: anywhere; }
-dialog :is(input, select, textarea, button), #add-bookmark, #open-enrich, #manage-tags, #preview-raindrop, #open-health, #open-review, #undo, #collection-controls button {
+dialog :is(input, select, textarea, button), #choose-vault, #choose-vault-read-only, #mode-bar button, #add-bookmark, #open-enrich, #manage-tags, #preview-raindrop, #open-health, #open-review, #undo, #collection-controls button {
   color: var(--fg);
   background: var(--chip-bg);
   border: 1px solid var(--border);
@@ -847,3 +847,10 @@ main {
 #enrich-results .enrich-field > :is(input, textarea, select) { width: 100%; box-sizing: border-box; font: inherit; }
 #enrich-results textarea { min-height: 3.5em; resize: vertical; }
 #enrich-results .enrich-check { display: flex; gap: 6px; align-items: baseline; margin: 4px 0; }
+
+/* --- editing mode --- */
+
+#mode-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 16px; border-bottom: 1px solid var(--border); }
+#mode-bar[hidden] { display: none; }
+#mode-bar strong { border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; }
+#mode-reason { flex: 1; min-width: 200px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }

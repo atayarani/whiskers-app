@@ -1,57 +1,19 @@
 package main
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"os/exec"
-	"path/filepath"
-	"sync"
+	"strings"
 	"time"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-type portableReader struct {
-	helper string
-	mu     sync.Mutex
-	vault  string
-}
+// portableReader reads a vault through the bundled helper without a network listener.
+type portableReader struct{ helper string }
 
 func (v *BookmarkView) CanChooseVault() bool { return v.portable != nil }
-
-func (v *BookmarkView) ChooseVault(ctx context.Context) (json.RawMessage, error) {
-	if !v.CanChooseVault() {
-		return nil, errors.New("this app has a fixed vault")
-	}
-	p := v.portable
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	folder, err := application.Get().Dialog.OpenFile().
-		CanChooseDirectories(true).CanChooseFiles(false).
-		SetTitle("Choose a Whiskers vault").PromptForSingleSelection()
-	if err != nil || folder == "" {
-		return nil, err
-	}
-	vault, err := filepath.EvalSymlinks(folder)
-	if err != nil {
-		return nil, err
-	}
-	data, err := p.read(ctx, vault)
-	if err == nil {
-		p.vault = vault
-	}
-	return data, err
-}
-
-func (p *portableReader) read(ctx context.Context, vault string) (json.RawMessage, error) {
-	body, err := p.run(ctx, "-snapshot-vault", vault)
-	if body == nil || err != nil {
-		return nil, err
-	}
-	return validateSnapshot(body, vault)
-}
 
 func (p *portableReader) run(ctx context.Context, mode, vault string) ([]byte, error) {
 	if vault == "" {
@@ -86,4 +48,19 @@ func (p *portableReader) run(ctx context.Context, mode, vault string) ([]byte, e
 		return nil, errors.New("could not read the vault: check the AGENTS.md marker and the _inbox directory")
 	}
 	return body, nil
+}
+
+// backup runs the helper, which takes the writer lock for the time of the copy.
+func (p *portableReader) backup(ctx context.Context, vault, parent string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, bulkTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, p.helper, "-backup-vault", vault, "-backup-dir", parent)
+	cmd.Env = []string{}
+	var stderr tail
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", errors.New(cmp.Or(stderr.String(), err.Error()))
+	}
+	return strings.TrimSpace(string(out)), nil
 }

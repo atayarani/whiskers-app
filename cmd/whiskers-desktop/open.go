@@ -39,7 +39,7 @@ func (v *BookmarkView) SuggestFiling(ctx context.Context, path string) (FilingSu
 	if !v.CanFileCapture() {
 		return suggestion, nil
 	}
-	raw, err := v.desktopRequest(ctx, http.MethodGet, "enrich?"+url.Values{"vault": {v.vault}, "failed": {"false"}}.Encode(), nil)
+	raw, err := v.desktopRequest(ctx, http.MethodGet, "enrich?"+url.Values{"vault": {v.vault()}, "failed": {"false"}}.Encode(), nil)
 	if err != nil {
 		return suggestion, err
 	}

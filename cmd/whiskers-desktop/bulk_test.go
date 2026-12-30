@@ -46,7 +46,8 @@ func TestPortableReaderRunsNoGit(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, ".git"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	view := &BookmarkView{portable: &portableReader{vault: dir}}
+	view := &BookmarkView{client: localClient(), portable: &portableReader{}}
+	view.session().vault = dir
 	if got, err := view.GitStatus(t.Context()); err != nil || got != (GitStatus{}) {
 		t.Fatalf("got %+v, %v", got, err)
 	}

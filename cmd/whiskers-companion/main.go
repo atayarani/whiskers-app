@@ -2,13 +2,16 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"sync"
 	"syscall"
 	"time"
@@ -54,9 +57,27 @@ func main() {
 	desktopTokenFile := flag.String("desktop-token-file", "", "absolute path of a private desktop management token file")
 	snapshotVault := flag.String("snapshot-vault", "", "print one read-only snapshot of a compatible vault")
 	healthVault := flag.String("health-vault", "", "print one read-only report for the desktop helper")
+	backupSource := flag.String("backup-vault", "", "copy a compatible vault into a new backup folder")
+	backupParent := flag.String("backup-dir", "", "private folder that receives the new backup")
+	stopOnStdin := flag.Bool("stop-on-stdin-close", false, "finish requests and exit when standard input closes")
 	flag.Parse()
+	if *stopOnStdin {
+		// The app reads the log through a pipe. If the app dies, a log line must not stop a write.
+		signal.Ignore(syscall.SIGPIPE)
+	}
 	if flag.NArg() != 0 {
 		log.Fatal("unexpected positional arguments")
+	}
+	if *backupSource != "" || *backupParent != "" {
+		if flag.NFlag() != 2 || *backupSource == "" || *backupParent == "" {
+			log.Fatal("use -backup-vault with -backup-dir and no other flag")
+		}
+		path, err := backupVault(*backupSource, *backupParent)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(path)
+		return
 	}
 	if *snapshotVault != "" || *healthVault != "" {
 		if flag.NFlag() != 1 {
@@ -118,7 +139,15 @@ func main() {
 			log.Printf("could not recover every interrupted move: %v", err)
 		}
 	}
-	if err := serve(vault, *port, token, origin, desktopToken); err != nil {
+	var stop chan struct{}
+	if *stopOnStdin {
+		stop = make(chan struct{})
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			close(stop)
+		}()
+	}
+	if err := serve(vault, *port, token, origin, desktopToken, stop); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -139,7 +168,8 @@ func (v *companionVault) lockWriter() (*os.File, error) {
 	return dir, nil
 }
 
-func serve(vault *companionVault, port int, token, origin, desktopToken string) error {
+// serve runs until the listener fails, or until stop closes and the current requests finish.
+func serve(vault *companionVault, port int, token, origin, desktopToken string, stop <-chan struct{}) error {
 	listener, err := companion.ListenLoopback(port)
 	if err != nil {
 		return err
@@ -153,7 +183,19 @@ func serve(vault *companionVault, port int, token, origin, desktopToken string) 
 		IdleTimeout:       30 * time.Second,
 	}
 	fmt.Printf("Whiskers companion listening at http://%s for %s\n", address, vault.Name())
-	return server.Serve(listener)
+	stopped := make(chan error, 1)
+	if stop != nil {
+		go func() {
+			<-stop
+			ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
+			defer cancel()
+			stopped <- server.Shutdown(ctx)
+		}()
+	}
+	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return <-stopped
 }
 
 func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desktopToken string) http.HandlerFunc {
@@ -221,6 +263,9 @@ func bookmarksHandler(vault *companionVault, address, token, captureOrigin, desk
 					return
 				case "/v1/desktop/undo":
 					vault.handleUndo(w, r, desktopToken)
+					return
+				case "/v1/desktop/backup":
+					vault.handleBackup(w, r, desktopToken)
 					return
 				}
 			}

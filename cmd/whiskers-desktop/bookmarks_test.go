@@ -101,10 +101,10 @@ func TestEditBookmarkConflict(t *testing.T) {
 func TestBookmarkViewStatus(t *testing.T) {
 	token := strings.Repeat("ab", 32)
 	readOnly := newBookmarkView("http://127.0.0.1:9876", "/vaults/live", "")
-	if got := readOnly.Status(); got != (DesktopStatus{Mode: "companion-read-only", Companion: "http://127.0.0.1:9876", Vault: "/vaults/live", Writable: false}) {
+	if got := readOnly.Status(); got != (DesktopStatus{Mode: "companion-read-only", Companion: "http://127.0.0.1:9876", Vault: "/vaults/live", Reason: "This session has no desktop token."}) {
 		t.Fatalf("read-only status: %+v", got)
 	}
-	readOnly.tokenErr = errors.New("not private")
+	readOnly.session().tokenErr = errors.New("not private")
 	if got := readOnly.Status(); got.Mode != "companion-token-error" || got.Writable || readOnly.CanFileCapture() {
 		t.Fatalf("unusable token status: %+v", got)
 	}

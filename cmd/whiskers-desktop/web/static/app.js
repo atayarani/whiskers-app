@@ -90,6 +90,7 @@ import { createTagFilterState } from "./tags.mjs";
   const els = {
     refresh: $("refresh"),
     chooseVault: $("choose-vault"),
+    chooseVaultReadOnly: $("choose-vault-read-only"),
     addBookmark: $("add-bookmark"),
     search: $("search"),
     totals: $("totals"),
@@ -126,18 +127,37 @@ import { createTagFilterState } from "./tags.mjs";
 
   // ---------- fetch ----------
 
+  // The mode bar always shows whether the vault can change, and why not.
+  function renderMode(info) {
+    const bar = $("mode-bar");
+    bar.hidden = !info.vault && !info.reason;
+    bar.classList.toggle("writable", info.writable);
+    $("mode-badge").textContent = info.writable ? "Read-write" : "Read-only";
+    const test = info.test ? "Test vault. " : "";
+    $("mode-reason").textContent = `${test}${info.writable ? info.vault : info.reason ?? ""}${info.notice ? ` ${info.notice}` : ""}`;
+    const switchable = info.canChoose && !!info.vault && !info.readOnly;
+    $("mode-retry").hidden = !switchable || info.writable || !!info.chosen;
+    const toggle = $("mode-toggle");
+    toggle.hidden = !switchable;
+    toggle.dataset.readOnly = info.chosen ? "false" : "true";
+    toggle.textContent = info.chosen ? "Enable editing" : "Open read-only";
+    $("backup").hidden = !info.vault;
+  }
+
   async function refreshSettings(connectionState) {
     try {
       const info = await Call.ByName("main.BookmarkView.Status");
+      renderMode(info);
       const modes = {
-        portable: "Mode: Portable reader (read-only)",
+        portable: "Mode: Listener-free reader (read-only)",
         "companion-read-only": "Mode: Go companion (read-only)",
         "companion-managed": "Mode: Go companion (managed)",
         "companion-token-error": "Mode: Go companion (read-only: the desktop token file is missing or not private)",
       };
       $("settings-mode").textContent = modes[info.mode] || `Mode: ${info.mode}`;
+      const owners = { app: " (started by this app, stops with it)", service: " (existing service, keeps running)" };
       $("settings-companion").textContent = info.companion
-        ? `Companion: ${info.companion}`
+        ? `Companion: ${info.companion}${owners[info.owner] ?? ""}`
         : "Companion: None (one-shot helper)";
       $("settings-vault").textContent = info.vault
         ? `Vault: ${info.vault}`
@@ -178,7 +198,7 @@ import { createTagFilterState } from "./tags.mjs";
             els.list.children[index]?.focus();
           }
         }
-        await refreshSettings(els.chooseVault.hidden ? "Status: Connected." : "Status: Snapshot loaded.");
+        await refreshSettings("Status: Loaded.");
         await refreshHistory();
       }
     } catch (e) {
@@ -913,6 +933,7 @@ import { createTagFilterState } from "./tags.mjs";
       if (res.failures?.length) {
         mergeSection("Failures", res.failures.map(item => `${item.path}: ${item.error}`));
       }
+      if (res.remaining?.length) mergeSection("Not completed", res.remaining);
       mergeResults.hidden = false;
       if (res.sourceRemoved && state.selectedCollection === mergeDraft?.from) {
         state.selectedCollection = to;
@@ -1206,28 +1227,33 @@ import { createTagFilterState } from "./tags.mjs";
     }
   });
 
-  els.chooseVault.addEventListener("click", async () => {
-    els.chooseVault.disabled = true;
-    els.refresh.disabled = true;
-    els.moveStatus.hidden = true;
+  // A change of vault or mode reloads the page. That discards previews, selections, and old results.
+  async function switchSession(button, method, ...args) {
+    button.disabled = true;
     try {
-      const data = await Call.ByName("main.BookmarkView.ChooseVault");
-      if (data) {
-        state.data = data;
-        state.selectedCollection = null;
-        state.selectedTags.clear();
-        render();
-        els.moveStatus.textContent = `Vault: ${data.vault}`;
-        els.moveStatus.hidden = false;
-        await loadData();
-      }
+      const changed = await Call.ByName(method, ...args);
+      if (changed !== false) location.reload();
     } catch (error) {
-      els.moveStatus.textContent = error.message;
-      els.moveStatus.hidden = false;
-      await refreshSettings(`Status: ${error.message}`);
+      report(error.message);
     } finally {
-      els.chooseVault.disabled = false;
-      els.refresh.disabled = !state.data;
+      button.disabled = false;
+    }
+  }
+  for (const [button, readOnly] of [[els.chooseVault, false], [els.chooseVaultReadOnly, true]]) {
+    button.addEventListener("click", () => switchSession(button, "main.BookmarkView.ChooseVault", readOnly));
+  }
+  $("mode-toggle").addEventListener("click", (event) =>
+    switchSession(event.target, "main.BookmarkView.SetReadOnly", event.target.dataset.readOnly === "true"));
+  $("mode-retry").addEventListener("click", (event) => switchSession(event.target, "main.BookmarkView.Reconnect"));
+  $("backup").addEventListener("click", async (event) => {
+    event.target.disabled = true;
+    report("Backing up the vault…");
+    try {
+      report(`Backup verified: ${await Call.ByName("main.BookmarkView.Backup")}`);
+    } catch (error) {
+      report(error.message);
+    } finally {
+      event.target.disabled = false;
     }
   });
 
@@ -1242,8 +1268,12 @@ import { createTagFilterState } from "./tags.mjs";
     Events.On("bookmark-link", () => {
       if (!canChooseVault || state.data) void loadData();
     });
-    if (!canChooseVault) return loadData();
-    els.chooseVault.hidden = false;
+    els.chooseVault.hidden = els.chooseVaultReadOnly.hidden = !canChooseVault;
+    const info = await Call.ByName("main.BookmarkView.Status");
+    if (!canChooseVault || info.vault) {
+      await refreshSettings();
+      return loadData();
+    }
     els.refresh.disabled = true;
     els.list.textContent = "Choose a Whiskers vault to view its bookmarks.";
     await refreshSettings("Status: Choose a vault to load bookmarks.");

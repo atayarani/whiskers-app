@@ -16,6 +16,7 @@
         <button id="refresh" title="Reload bookmarks">↻</button>
       </header>
       <button id="choose-vault" type="button" hidden>Choose vault…</button>
+      <button id="choose-vault-read-only" type="button" hidden>Open vault read-only…</button>
       <button id="add-bookmark" type="button" hidden>Add bookmark…</button>
       <button id="open-enrich" type="button" hidden>Enrich inbox…</button>
       <button id="open-review" type="button" hidden>Review queue…</button>
@@ -60,6 +61,13 @@
         <button data-viz="hosts">Hosts</button>
       </header>
       <section class="active-filters" id="active-filters"></section>
+      <section id="mode-bar" aria-label="Editing mode" hidden>
+        <strong id="mode-badge"></strong>
+        <span id="mode-reason" role="status"></span>
+        <button id="mode-retry" type="button" hidden>Retry editing</button>
+        <button id="mode-toggle" type="button" hidden></button>
+        <button id="backup" type="button" hidden>Back up vault…</button>
+      </section>
       <p id="move-status" role="status" hidden></p>
       <div id="bookmark-link-status" role="status"></div>
       <section class="viz-pane" id="viz-pane" hidden></section>

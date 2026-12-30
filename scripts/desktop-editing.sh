@@ -1,6 +1,8 @@
 #!/bin/sh
 # Turns desktop editing on or off for a companion LaunchAgent and its vault-bound app.
+# DEPRECATED: only for vault-bound apps. The generic DMG app does not need it. See docs/desktop.md.
 set -eu
+printf 'Deprecated: only for vault-bound apps. See docs/desktop.md.\n' >&2
 
 usage() {
   printf 'Usage: sh %s on|off <companion.plist> [<app>]\n' "$0" >&2

@@ -25,7 +25,7 @@ func (v *BookmarkView) UndoStatus(ctx context.Context) (UndoStatus, error) {
 	if !v.CanFileCapture() {
 		return status, nil
 	}
-	raw, err := v.desktopRequest(ctx, http.MethodGet, "undo?"+url.Values{"vault": {v.vault}}.Encode(), nil)
+	raw, err := v.desktopRequest(ctx, http.MethodGet, "undo?"+url.Values{"vault": {v.vault()}}.Encode(), nil)
 	if err != nil {
 		return status, err
 	}
@@ -35,7 +35,7 @@ func (v *BookmarkView) UndoStatus(ctx context.Context) (UndoStatus, error) {
 
 // Undo reverses the change with the given ID. The companion refuses if a file changed since then.
 func (v *BookmarkView) Undo(ctx context.Context, id string) error {
-	_, err := v.applyBulk(ctx, "undo", map[string]string{"vault": v.vault, "id": id})
+	_, err := v.applyBulk(ctx, "undo", map[string]string{"vault": v.vault(), "id": id})
 	return err
 }
 

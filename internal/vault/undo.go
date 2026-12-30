@@ -35,6 +35,9 @@ type Change struct {
 	partial bool        // an undo of this change stopped part way
 }
 
+// Partial reports that an undo of this change restored some files and then stopped.
+func (c Change) Partial() bool { return c.partial }
+
 // Record starts to note the writes. The caller serializes writes.
 func (v *Vault) Record() { v.journal = &Change{} }
 

@@ -3,6 +3,7 @@ package vault
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -49,7 +50,8 @@ func TestApplyTagRetriesAfterWriteFailure(t *testing.T) {
 			}
 			t.Cleanup(func() { os.Chmod(locked, 0700) })
 			first := apply()
-			if first.RegistryUpdated || len(first.UpdatedFiles) != 1 || len(first.Failures) != 1 || first.Failures[0].Path != "b/two.md" {
+			if first.RegistryUpdated || len(first.UpdatedFiles) != 1 || len(first.Failures) != 1 || first.Failures[0].Path != "b/two.md" ||
+				!slices.Equal(first.Remaining, []string{registryPath}) {
 				t.Fatalf("unexpected partial result: %+v", first)
 			}
 			if got, err := v.ReadFile(registryPath); err != nil || string(got) != string(registry) {

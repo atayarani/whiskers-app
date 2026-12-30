@@ -1,10 +1,10 @@
 # Capture and optional writes
 
-Start with the [read-only demo](../README.md#try-it-without-a-personal-vault). The packaged desktop stays read-only. Only the companion writes files. Use one write-enabled companion per vault. Stop the prior instance before restarting it with different settings.
+Start with the [read-only demo](../README.md#try-it-without-a-personal-vault). Only a companion writes files. The [desktop app](desktop.md) can start its own companion for editing, but that companion does not capture from Chrome. Use one write-enabled companion per vault. Stop the prior instance before restarting it with different settings.
 
 ## Chrome capture for a personal vault
 
-Use the vault from the [setup instructions](../README.md#use-your-own-vault). Run `make setup` and `make start` as described in [macOS companion operations](#macos-companion-operations). Neither the desktop window nor the DMG app starts the capture service.
+Use the vault from the [setup instructions](../README.md#use-your-own-vault). Run `make setup` and `make start` as described in [macOS companion operations](#macos-companion-operations). Neither the desktop window nor the DMG app starts the capture service. Quit the desktop app before `make start`, so that its companion releases the port and the writer lock.
 
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode**.
@@ -23,7 +23,7 @@ The generated extension uses port `9876`. The source `extension/` is the separat
 
 Open **Settings** in the Chrome extension popup to view whether a capture token is saved in this browser profile and whether the Go companion on `127.0.0.1:9876` (or `127.0.0.1:9877` for the test extension) accepts it. Select **Check status** to retest the companion and the active tab URL. Select **Remove token** to clear the saved token from that browser profile.
 
-Open **Settings** in the Whiskers desktop sidebar to see whether the window uses the portable one-shot reader or the Go companion, along with the expected vault path and connection status. Select **Check companion** (or **Reload snapshot** in the portable app) to retest the connection. Neither settings panel displays tokens.
+Open **Settings** in the Whiskers desktop sidebar to see whether the window uses the listener-free reader or a Go companion, along with the expected vault path and connection status. Select **Check companion** (or **Reload snapshot** without a companion) to retest the connection. Neither settings panel displays tokens.
 
 ### macOS companion operations
 
@@ -58,14 +58,14 @@ The Go companion serves a local JSON API only. It does not serve a browser web U
 Use the Whiskers desktop app to browse your bookmarks:
 
 - Installed Finder bundle: run `open -a Whiskers` or open `Whiskers.app` from **Applications** (or `~/Applications/Whiskers.app`).
-- Portable DMG bundle: open `Whiskers.app` and select **Choose vault…** (no companion required).
+- DMG app: open `Whiskers.app` and select **Choose vault…**. See [the desktop app guide](desktop.md).
 - Source checkout: run `env -u WHISKERS_DESKTOP_TOKEN ./whiskers-desktop -live-vault "$HOME/Whiskers Vault" -port 9876`.
 
 ### Save with details
 
 The popup checks the current tab’s URL when it opens. It shows whether that page is already in the vault. Two addresses that differ only by a final slash, such as `https://example.com/page` and `https://example.com/page/`, are the same page. A different query or `#section` is another page. The check does not save anything.
 
-Select **Open in Whiskers** when the popup finds a match. Chrome can ask permission to open the desktop app. The link passes only a SHA-256 URL digest, not the page URL or a bearer token. Whiskers reads its current vault, selects the matching bookmark, and does not edit the vault or open the website. If the portable app asks for a vault, choose the vault that contains the bookmark. The bookmark can also be in the inbox or Trash. The test extension requires a bundled **Whiskers Test** app. Open the updated app from Finder once if Chrome cannot find it.
+Select **Open in Whiskers** when the popup finds a match. Chrome can ask permission to open the desktop app. The link passes only a SHA-256 URL digest, not the page URL or a bearer token. Whiskers reads its current vault, selects the matching bookmark, and does not edit the vault or open the website. If the DMG app asks for a vault, choose the vault that contains the bookmark. The bookmark can also be in the inbox or Trash. The test extension opens `whiskers-test://` links. The DMG app accepts them while a test vault is open. Open the updated app from Finder once if Chrome cannot find it.
 
 **Save this page** still works with one click if the check fails or is still in progress.
 
@@ -160,7 +160,7 @@ Restore requires the original collection and refuses to overwrite a file. Reload
 
 ## Add and file bookmarks in the desktop demo
 
-Use a managed companion and desktop session configured with `WHISKERS_DESKTOP_TOKEN` (on either `-test-vault` or `-live-vault`), as shown in [Trash and restore in the demo](#trash-and-restore-in-the-demo). The portable DMG app and the Chrome capture token cannot use these controls. To use them in the installed app, see [Edit your own vault from the installed app](#edit-your-own-vault-from-the-installed-app).
+Use a managed companion and desktop session configured with `WHISKERS_DESKTOP_TOKEN` (on either `-test-vault` or `-live-vault`), as shown in [Trash and restore in the demo](#trash-and-restore-in-the-demo). A read-only session and the Chrome capture token cannot use these controls. The DMG app has them in **Read-write** mode.
 
 1. Add `tags: [{name: reference}]` to a new `tags.yaml` in the demo vault if it has no vocabulary file.
 2. Select **Add bookmark…** in the desktop sidebar.
@@ -175,24 +175,21 @@ A duplicate capture does not add a record. Filing does not add vocabulary. It pr
 
 ## Edit your own vault from the installed app
 
-You need a vault-bound app from `scripts/package-desktop.sh --live` and a companion LaunchAgent for the same vault. Back up the vault first.
+The DMG app edits the vault that you choose. See [Companion modes](desktop.md#companion-modes), and [Add desktop editing to a capture service](desktop.md#add-desktop-editing-to-a-capture-service) if `make start` already runs a companion.
 
-1. Close the app.
-2. Turn on editing. Give the path of your LaunchAgent.
+`scripts/desktop-editing.sh` is deprecated. It works only for an app from `scripts/package-desktop.sh`:
 
-   ```sh
-   sh scripts/desktop-editing.sh on "$HOME/Library/LaunchAgents/local.whiskers-companion.plist"
-   ```
+```sh
+sh scripts/desktop-editing.sh on "$HOME/Library/LaunchAgents/local.whiskers-companion.plist"
+```
 
-3. Open the app. **Settings** shows **Go companion (managed)**.
-
-The script creates a private desktop token next to the capture token, adds it to the LaunchAgent, names the token file in the app, and reloads the service. It does not rebuild the app. If the companion does not start, the script restores the prior setup. It keeps the LaunchAgent from before the first change as `<plist>.before-editing`. To turn off editing, run it with `off`. The token file stays, but the companion no longer accepts it.
+It creates a private desktop token, adds it to the LaunchAgent, names the token file in the app, and reloads the service. Run it with `off` to turn off editing.
 
 ## Undo a change
 
 The sidebar shows **Undo** with the latest change, such as an edit, a move, a bulk tag change, or one enrichment run. A run with different kinds of changes is shown as a group. Select it, and then select **Confirm**. Undo restores the previous text of every file that the change touched. It does nothing if one of those files has changed since. The companion keeps the last 20 changes in memory, so a restart clears them. Chrome captures are not included.
 
-If the vault is a Git repository, the sidebar also shows the number of uncommitted files and unpushed commits. Whiskers never fetches, commits, or pushes. The portable DMG app does not show this, because Git can run programs that a repository names.
+If the vault is a Git repository, the sidebar also shows the number of uncommitted files and unpushed commits. Whiskers never fetches, commits, or pushes. The DMG app does not show this, because Git can run programs that a repository names.
 
 ## Edit a filed bookmark in the desktop demo
 
@@ -230,9 +227,9 @@ Select **Preview rename**, **Preview merge**, or **Preview removal** to compare 
 
 ## Desktop write contract
 
-The portable Finder app can browse with its one-shot snapshot helper. The helper does not need a network listener or a token. Keep that read path independent of the companion service.
+The Finder app can browse with its one-shot snapshot helper. The helper does not need a network listener or a token. Keep that read path independent of the companion service.
 
-The desktop sends all edits to one write-enabled companion for the selected vault. It never edits vault files directly. Require explicit management setup on numeric loopback and verify the vault identity before enabling edits. If the companion is absent or serves another vault, keep portable browsing available and keep edits disabled. The extension capture token does not authorize desktop edits.
+The desktop sends all edits to one write-enabled companion for the selected vault. It never edits vault files directly. Require explicit management setup on numeric loopback and verify the vault identity before enabling edits. If no verified companion is available, keep listener-free browsing available and keep edits disabled. The extension capture token does not authorize desktop edits.
 
 1. Load a snapshot to preview a change. Keep the vault identity, record path, and exact file revision from that snapshot.
 2. Send those fields with the requested change and desktop management token. Never put the token in a URL.

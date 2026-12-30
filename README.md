@@ -18,7 +18,7 @@ The source checkout does not contain a bookmark collection or prebuilt binaries.
 4. Open Whiskers and select **Choose vault…**.
 5. Select a compatible vault or the demo vault described below.
 
-The Finder app reads the selected vault without starting a network listener. Select the vault again each time you open Whiskers. The app does not start the separate Chrome capture service.
+Whiskers opens that vault again at the next launch and lets you edit it. Select **Open vault read-only…** to browse without changes. For editing, the app starts its bundled companion and stops it when you quit. It does not install a login service or start Chrome capture. See [the desktop app guide](docs/desktop.md) for backups, existing services, and migration from a vault-bound app.
 
 The GitHub build targets Apple silicon. The app uses an ad-hoc signature and does not have Apple notarization.
 
@@ -120,16 +120,11 @@ For an existing compatible vault, use its absolute path in both commands. Do not
 
 ### Optional local builds
 
-For a read-only Finder app, keep the companion running separately. Run one of these commands:
+`make build` creates the DMG in `dist/`. `make install-desktop` installs it in `/Applications`. `make help` lists the other commands.
 
-```sh
-sh scripts/package-desktop.sh --live "$HOME/Whiskers Vault"
-sh scripts/package-desktop.sh --test "$HOME/Whiskers Demo"
-```
+The scripts that package an app for one vault are deprecated. See [Move from a vault-bound app](docs/desktop.md#move-from-a-vault-bound-app).
 
-The script creates `~/Applications/Whiskers.app` or `~/Applications/Whiskers Test.app`. It refuses to overwrite either bundle. The ad-hoc signature is for local use. The bundle contains an absolute vault path, not a pairing token. Do not publish it.
-
-See [Capture and optional writes](docs/capture.md) for Chrome pairing, companion status settings, macOS LaunchAgent setup, desktop launch, terminal capture, Trash, restore, and the test LaunchAgent. Building the app alone does not install a login service.
+See [Capture and optional writes](docs/capture.md) for Chrome pairing, macOS LaunchAgent setup, terminal capture, Trash, restore, and the test LaunchAgent. Building the app alone does not install a login service.
 
 ## Build the app and the Chrome extension
 
@@ -141,7 +136,7 @@ sh scripts/build-dmg.sh dist/dmg
 node scripts/build-live-extension.cjs dist/extension
 ```
 
-- **App:** Build on macOS with Go and Xcode Command Line Tools. The DMG contains a Finder app for the host architecture. It does not embed a vault path. To build only the two terminal binaries, run `sh scripts/build-app.sh dist/app`.
+- **App:** Run `make build`, or build on macOS with Go and Xcode Command Line Tools. The DMG contains a Finder app for the host architecture. It does not embed a vault path. To build only the two terminal binaries, run `sh scripts/build-app.sh dist/app`.
 - **Chrome extension:** Build with Node.js 22 or later. Load `dist/extension` as an unpacked extension. Follow the [capture guide](docs/capture.md) to pair it. The build does not create a token.
 - Both builds require a new output directory. To rebuild, use a different output directory or remove the old build first.
 
@@ -249,9 +244,7 @@ Whiskers imports colors only. The desktop and each Chrome profile save their own
 ## Development
 
 ```sh
-go mod verify
-go test -race ./...
-node --test tests/*.test.cjs cmd/whiskers-desktop/web/static/*.test.mjs
+make check
 ```
 
 The tests use temporary data. Use synthetic examples in issues and pull requests. Do not attach personal bookmark files, private URLs, logs, or tokens.

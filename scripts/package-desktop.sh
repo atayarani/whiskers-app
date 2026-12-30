@@ -1,5 +1,8 @@
 #!/bin/sh
+# DEPRECATED: makes an app that is bound to one vault. Use the generic DMG app (make install-desktop).
+# Kept until the replacement is verified on live installations. See docs/desktop.md.
 set -eu
+printf 'Deprecated: use the generic app (make install-desktop). See docs/desktop.md.\n' >&2
 
 token_file=
 if [ "$#" -eq 4 ] && [ "$3" = --desktop-token-file ]; then

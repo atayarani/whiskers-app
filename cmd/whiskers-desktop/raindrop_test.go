@@ -42,7 +42,7 @@ func TestRaindropPreview(t *testing.T) {
 	if !reflect.DeepEqual(rows, want) {
 		t.Fatalf("got %+v\nwant %+v", rows, want)
 	}
-	view.vault = "/wrong-vault"
+	view.session().vault = "/wrong-vault"
 	if rows, err := view.PreviewRaindrop(t.Context(), string(fixture)); err == nil || rows != nil {
 		t.Fatal("preview accepted a snapshot from another vault")
 	}

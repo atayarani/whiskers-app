@@ -21,15 +21,15 @@ esac
 	if err := os.WriteFile(helper, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	view := &BookmarkView{portable: &portableReader{helper: helper}}
-	if got := view.Status(); got != (DesktopStatus{Mode: "portable"}) {
+	view := &BookmarkView{client: localClient(), portable: &portableReader{helper: helper}}
+	if got := view.Status(); got != (DesktopStatus{Mode: "portable", CanChoose: true}) {
 		t.Fatalf("unselected portable status: %+v", got)
 	}
 	if data, err := view.List(t.Context()); data != nil || err != nil {
 		t.Fatalf("unselected vault returned %s, %v", data, err)
 	}
-	view.portable.vault = "/demo"
-	if got := view.Status(); got != (DesktopStatus{Mode: "portable", Vault: "/demo"}) {
+	view.session().vault = "/demo"
+	if got := view.Status(); got != (DesktopStatus{Mode: "portable", Vault: "/demo", CanChoose: true}) {
 		t.Fatalf("selected portable status: %+v", got)
 	}
 	if data, err := view.List(t.Context()); string(data) != snapshot || err != nil {
@@ -44,7 +44,7 @@ esac
 	if err := view.Move(t.Context(), "trash", "example.md", "preview-revision"); err == nil || err.Error() != "desktop management is not configured" {
 		t.Fatalf("portable move did not stop at the management gate: %v", err)
 	}
-	view.portable.vault = "/wrong"
+	view.session().vault = "/wrong"
 	if _, err := view.List(t.Context()); err == nil {
 		t.Fatal("accepted a snapshot from the wrong vault")
 	}

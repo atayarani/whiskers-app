@@ -115,6 +115,9 @@ export function initTagManager(loadData, onTagChange) {
         if (result.res.failures?.length) {
           previewSection(previewContent, "Files that could not be updated", result.res.failures.map(item => `${item.path}: ${item.error}`));
         }
+        if (result.res.remaining?.length) {
+          previewSection(previewContent, "Files not changed", result.res.remaining);
+        }
       }
       if (result.res.registryUpdated) onTagChange?.(action, source, target);
       await loadData();

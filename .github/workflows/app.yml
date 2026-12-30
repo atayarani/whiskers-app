@@ -51,10 +51,11 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then export WHISKERS_VERSION="${GITHUB_REF_NAME#app-v}"; fi
           mkdir -p dist
           sh scripts/build-dmg.sh dist/dmg
+          (cd dist/dmg && shasum -a 256 *.dmg > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: whiskers-app-dmg
-          path: dist/dmg/*.dmg
+          path: dist/dmg/*
           if-no-files-found: error
 
   release:
@@ -70,6 +71,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release create "$GITHUB_REF_NAME" ./*.dmg --repo "$GITHUB_REPOSITORY"
+          gh release create "$GITHUB_REF_NAME" ./*.dmg ./SHA256SUMS --repo "$GITHUB_REPOSITORY"
           --verify-tag --title "Whiskers ${GITHUB_REF_NAME#app-v}"
           --notes 'Drag Whiskers.app into Applications. This build is ad-hoc signed, not notarized.'

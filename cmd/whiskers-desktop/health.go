@@ -12,13 +12,13 @@ import (
 )
 
 func (v *BookmarkView) PreviewBrokenMove(ctx context.Context, path, revision string, status int) (json.RawMessage, error) {
-	query := url.Values{"vault": {v.vault}, "path": {path}, "revision": {revision}, "status": {strconv.Itoa(status)}}
+	query := url.Values{"vault": {v.vault()}, "path": {path}, "revision": {revision}, "status": {strconv.Itoa(status)}}
 	return v.desktopRequest(ctx, http.MethodGet, "broken?"+query.Encode(), nil)
 }
 
 func (v *BookmarkView) ConfirmBrokenMove(ctx context.Context, confirmation string) (json.RawMessage, error) {
 	return v.desktopRequest(ctx, http.MethodPost, "broken", map[string]string{
-		"vault": v.vault, "confirmation": confirmation,
+		"vault": v.vault(), "confirmation": confirmation,
 	})
 }
 
@@ -43,17 +43,9 @@ func (v *BookmarkView) CheckLinks(ctx context.Context) (vault.LinkReport, error)
 
 func (v *BookmarkView) HealthReport(ctx context.Context) (vault.HealthReport, error) {
 	var report vault.HealthReport
-	var body []byte
-	var err error
-	expected := v.vault
-	if p := v.portable; p != nil {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		expected = p.vault
-		body, err = p.run(ctx, "-health-vault", expected)
-	} else {
-		body, err = v.getVaultJSON(ctx, "/v1/vault-health")
-	}
+	s := v.session()
+	expected := s.vault
+	body, err := v.readVault(ctx, s, "/v1/vault-health", "-health-vault")
 	if err != nil {
 		return report, err
 	}

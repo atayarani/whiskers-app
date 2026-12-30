@@ -56,7 +56,7 @@ func (v *companionVault) journal(w http.ResponseWriter, r *http.Request, desktop
 	label := undoLabels[r.URL.Path]
 	authorized := desktopToken != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+desktopToken)) == 1
 	switch {
-	case authorized && (label != "" || r.URL.Path == "/v1/desktop/undo"):
+	case authorized && (label != "" || r.URL.Path == "/v1/desktop/undo" || r.URL.Path == "/v1/desktop/backup"):
 		// Bulk changes outlast the server's default write timeout.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(writeTimeout))
 	case r.URL.Path != "/v1/captures":
@@ -148,7 +148,11 @@ func (v *companionVault) handleUndo(w http.ResponseWriter, r *http.Request, toke
 		_, err := locked(v, func() (struct{}, error) { return struct{}{}, v.Undo(&entry.change) })
 		if err != nil {
 			log.Printf("undo failed: %v", err)
-			http.Error(w, fmt.Sprintf("could not undo: %v", err), http.StatusConflict)
+			message := "could not undo"
+			if entry.change.Partial() {
+				message = "undo is incomplete: some files were restored and others were not; select Undo again to finish"
+			}
+			http.Error(w, fmt.Sprintf("%s: %v", message, err), http.StatusConflict)
 			return
 		}
 		restored := entry.Files

@@ -60,7 +60,7 @@ func (v *BookmarkView) planEnrich(ctx context.Context, includeFailed bool, paths
 	}
 	defer v.enriching.Store(false)
 
-	query := url.Values{"vault": {v.vault}, "failed": {strconv.FormatBool(includeFailed)}}
+	query := url.Values{"vault": {v.vault()}, "failed": {strconv.FormatBool(includeFailed)}}
 	raw, err := v.desktopRequest(ctx, http.MethodGet, "enrich?"+query.Encode(), nil)
 	if err != nil {
 		return EnrichPreviewResponse{}, err
@@ -69,7 +69,7 @@ func (v *BookmarkView) planEnrich(ctx context.Context, includeFailed bool, paths
 	if err := json.Unmarshal(raw, &queue); err != nil {
 		return EnrichPreviewResponse{}, err
 	}
-	if queue.Vault != v.vault {
+	if queue.Vault != v.vault() {
 		return EnrichPreviewResponse{}, errors.New("the enrichment queue does not serve the expected vault")
 	}
 	if len(paths) > 0 {
@@ -119,6 +119,6 @@ func (v *BookmarkView) planEnrich(ctx context.Context, includeFailed bool, paths
 // batch are undone together.
 func (v *BookmarkView) ApplyEnrichment(ctx context.Context, apply vault.EnrichApply, batch string) (json.RawMessage, error) {
 	return v.sendDesktop(ctx, v.client, http.MethodPost, "enrich", map[string]any{
-		"vault": v.vault, "apply": apply,
+		"vault": v.vault(), "apply": apply,
 	}, batch)
 }

@@ -11,6 +11,14 @@ import (
 	"github.com/atayarani/whiskers/internal/vault"
 )
 
+// linkScheme keeps the links of test vaults and live vaults apart.
+func (v *BookmarkView) linkScheme() string {
+	if v.session().test {
+		return "whiskers-test"
+	}
+	return "whiskers"
+}
+
 func bookmarkLinkDigest(scheme, raw string) string {
 	digest, ok := strings.CutPrefix(raw, scheme+"://bookmark/")
 	if !ok || len(digest) != sha256.Size*2 {
