@@ -8,14 +8,14 @@ The desktop web interface in `cmd/whiskers-desktop/web/` was adapted from the au
 
 ## Color palette
 
-`cmd/whiskers-desktop/web/static/style.css` uses color values from the **Catppuccin Mocha** palette (`https://catppuccin.com/palette`).
+`cmd/whiskers-desktop/web/static/style.css` uses color values from the **Catppuccin Latte** and **Catppuccin Mocha** palettes (`https://catppuccin.com/palette`).
 
 - License: MIT License
 - Copyright (c) 2021 Catppuccin
 
 ## Ghostty theme parser
 
-`extension/palette.mjs` contains Desktop Kit's [Ghostty parser](https://github.com/atayarani/desktop-kit/blob/d74cd553a5f8b7452e52110d5d96bfc060a5975e/web/appearance/ghostty.mjs).
+`extension/palette.mjs` contains Desktop Kit `v0.5.0`'s [Ghostty appearance module](https://github.com/atayarani/desktop-kit/blob/a6e2ba606a956bcb47d2b6852ec59c90b810e3b0/web/appearance/ghostty.mjs).
 The file includes the MIT License and copyright notice.
 
 ## Shared tag helpers

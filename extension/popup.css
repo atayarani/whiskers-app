@@ -6,12 +6,12 @@
   color: var(--ghostty-foreground);
   background: var(--ghostty-background);
 }
-:root[data-ghostty="light"] { color-scheme: light; }
-:root[data-ghostty="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 :root[data-ghostty] :is(button, select, textarea, input:not([type="file"])) {
   color: inherit;
-  background: color-mix(in srgb, var(--ghostty-background), var(--ghostty-foreground) 10%);
+  background: var(--ghostty-background);
   border: 1px solid var(--ghostty-accent);
   border-radius: 4px;
 }

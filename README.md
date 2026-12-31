@@ -237,9 +237,11 @@ Select the captures that you want to change:
 
 ## Import a Ghostty theme
 
-Open **Appearance** in the desktop sidebar or the Chrome extension popup. Select **Import Ghostty theme** and choose a Ghostty theme file, including one without an extension.
+Open **Appearance** in the desktop sidebar or the Chrome extension popup. Select **System**, **Light**, or **Dark** from the theme selector.
 
-Whiskers imports colors only. The desktop and each Chrome profile save their own theme locally. Select **Restore default** to remove the saved theme.
+Select **Import Ghostty theme** to choose one or more Ghostty theme files, including files without an extension. Select an imported theme in the selector. Importing a file with the same name updates the saved theme.
+
+Whiskers imports colors only. The desktop and each Chrome profile save their own themes locally. Select **Remove theme** to remove the active Ghostty theme and return to **System**.
 
 ## Development
 

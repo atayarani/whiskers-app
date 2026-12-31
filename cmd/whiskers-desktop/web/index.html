@@ -35,9 +35,11 @@
       </details>
       <details class="appearance">
         <summary>Appearance</summary>
+        <label for="ghostty-mode">Theme</label>
+        <select id="ghostty-mode" disabled></select>
         <button id="ghostty-import" type="button" disabled>Import Ghostty theme</button>
-        <input id="ghostty-file" type="file" hidden>
-        <button id="ghostty-reset" type="button" disabled>Restore default</button>
+        <input id="ghostty-file" type="file" multiple hidden>
+        <button id="ghostty-reset" type="button" disabled>Remove theme</button>
         <p id="ghostty-status" role="status"></p>
       </details>
       <input id="search" type="search" placeholder="search title + blurb" autocomplete="off">

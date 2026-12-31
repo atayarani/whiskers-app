@@ -1,52 +1,54 @@
-/* bm web ui — Catppuccin Mocha. desktop-first. */
+/* bm web ui — Catppuccin Latte and Mocha. desktop-first. */
 
 :root {
-  /* Catppuccin Mocha palette (https://catppuccin.com/palette) */
-  --ctp-base:      #1e1e2e;
-  --ctp-mantle:    #181825;
-  --ctp-crust:     #11111b;
-  --ctp-surface0:  #313244;
-  --ctp-surface1:  #45475a;
-  --ctp-surface2:  #585b70;
-  --ctp-overlay0:  #6c7086;
-  --ctp-overlay1:  #7f849c;
-  --ctp-overlay2:  #9399b2;
-  --ctp-subtext0:  #a6adc8;
-  --ctp-subtext1:  #bac2de;
-  --ctp-text:      #cdd6f4;
-  --ctp-blue:      #89b4fa;
-  --ctp-sapphire:  #74c7ec;
-  --ctp-sky:       #89dceb;
-  --ctp-teal:      #94e2d5;
-  --ctp-green:     #a6e3a1;
-  --ctp-yellow:    #f9e2af;
-  --ctp-peach:     #fab387;
-  --ctp-maroon:    #eba0ac;
-  --ctp-red:       #f38ba8;
-  --ctp-mauve:     #cba6f7;
-  --ctp-pink:      #f5c2e7;
-  --ctp-lavender:  #b4befe;
+  color-scheme: light dark;
+  /* Catppuccin Latte and Mocha palettes (https://catppuccin.com/palette) */
+  --ctp-base:      light-dark(#eff1f5, #1e1e2e);
+  --ctp-mantle:    light-dark(#e6e9ef, #181825);
+  --ctp-crust:     light-dark(#dce0e8, #11111b);
+  --ctp-surface0:  light-dark(#ccd0da, #313244);
+  --ctp-surface1:  light-dark(#bcc0cc, #45475a);
+  --ctp-surface2:  light-dark(#acb0be, #585b70);
+  --ctp-overlay0:  light-dark(#9ca0b0, #6c7086);
+  --ctp-overlay1:  light-dark(#8c8fa1, #7f849c);
+  --ctp-overlay2:  light-dark(#7c7f93, #9399b2);
+  --ctp-subtext0:  light-dark(#6c6f85, #a6adc8);
+  --ctp-subtext1:  light-dark(#5c5f77, #bac2de);
+  --ctp-text:      light-dark(#4c4f69, #cdd6f4);
+  --ctp-blue:      light-dark(#1e66f5, #89b4fa);
+  --ctp-sapphire:  light-dark(#209fb5, #74c7ec);
+  --ctp-sky:       light-dark(#04a5e5, #89dceb);
+  --ctp-teal:      light-dark(#179299, #94e2d5);
+  --ctp-green:     light-dark(#40a02b, #a6e3a1);
+  --ctp-yellow:    light-dark(#df8e1d, #f9e2af);
+  --ctp-peach:     light-dark(#fe640b, #fab387);
+  --ctp-maroon:    light-dark(#e64553, #eba0ac);
+  --ctp-red:       light-dark(#d20f39, #f38ba8);
+  --ctp-mauve:     light-dark(#8839ef, #cba6f7);
+  --ctp-pink:      light-dark(#ea76cb, #f5c2e7);
+  --ctp-lavender:  light-dark(#7287fd, #b4befe);
 
   /* UI tokens */
   --bg:         var(--ctp-base);
   --panel:      var(--ctp-mantle);
   --border:     var(--ctp-surface0);
   --fg:         var(--ctp-text);
-  --muted:      var(--ctp-subtext0);
-  --accent:     var(--ctp-mauve);
+  --muted:      var(--ctp-text);
+  --accent:     light-dark(#6529bc, #cba6f7);
   --accent-bg:  color-mix(in srgb, var(--accent) 12%, transparent);
   --chip-bg:    var(--ctp-surface0);
-  --chip-fg:    var(--ctp-subtext1);
-  --broken:     var(--ctp-red);
+  --chip-fg:    var(--ctp-text);
+  --broken:     light-dark(#a00a2d, #f38ba8);
+  --warning-text: light-dark(#923900, #fab387);
   --row-hover:  var(--ctp-surface1);
 }
 
 :root[data-ghostty] {
   --ctp-base: var(--ghostty-background);
-  --ctp-mantle: color-mix(in srgb, var(--ctp-base), var(--ctp-text) 4%);
+  --ctp-mantle: var(--ctp-base);
   --ctp-crust: var(--ctp-base);
-  --ctp-surface0: color-mix(in srgb, var(--ctp-base), var(--ctp-text) 10%);
-  --ctp-surface1: color-mix(in srgb, var(--ctp-base), var(--ctp-text) 15%);
+  --ctp-surface0: var(--ctp-base);
+  --ctp-surface1: var(--ctp-base);
   --ctp-surface2: color-mix(in srgb, var(--ctp-base), var(--ctp-text) 22%);
   --ctp-overlay0: var(--ctp-text);
   --ctp-overlay1: var(--ctp-text);
@@ -57,9 +59,15 @@
   --ctp-mauve: var(--ghostty-accent);
   --ctp-red: var(--ghostty-danger);
   --ctp-peach: var(--ghostty-warning);
+  --accent: var(--ghostty-accent);
+  --accent-bg: var(--ctp-base);
+  --border: var(--ghostty-accent);
+  --broken: var(--ghostty-danger);
+  --warning-text: var(--ghostty-warning);
 }
 
-:root[data-ghostty="light"] body { color-scheme: light; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 :root[data-ghostty] ::selection { color: var(--ghostty-selection-fg); background: var(--ghostty-selection-bg); }
 
 * { box-sizing: border-box; }
@@ -70,7 +78,6 @@ body {
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   color: var(--fg);
   background: var(--bg);
-  color-scheme: dark;
 }
 
 /* Subtle scrollbars in the Catppuccin palette (webkit + firefox) */
@@ -109,7 +116,7 @@ body {
   align-items: center;
   justify-content: center;
   font: 16px/1 inherit;
-  color: var(--ctp-subtext0);
+  color: var(--fg);
   background: transparent;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -125,7 +132,7 @@ body {
 
 /* When sidebar is collapsed, the brand "bm" letters need room — offset the button slightly */
 .app:not(.sidebar-collapsed) #sidebar-toggle {
-  color: var(--ctp-overlay0);   /* lower-contrast while sidebar is visible */
+  color: var(--fg);
 }
 
 /* --- sidebar --- */
@@ -246,7 +253,7 @@ dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; 
   background: var(--ctp-surface0);
 }
 
-#search::placeholder { color: var(--ctp-overlay0); }
+#search::placeholder { color: var(--fg); }
 
 #search:focus { outline: 2px solid var(--accent); outline-offset: -2px; border-color: var(--accent); background: var(--ctp-surface1); }
 
@@ -350,7 +357,7 @@ dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; 
 .hierarchy a.nested {
   padding-left: calc(16px + var(--depth, 1) * 16px);
   font-size: 12.5px;
-  color: var(--ctp-subtext1);
+  color: var(--fg);
 }
 
 .hierarchy a.nested .tree-glyph {
@@ -358,7 +365,7 @@ dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; 
   width: 12px;
   margin-right: 6px;
   margin-left: -18px;
-  color: var(--ctp-overlay0);
+  color: var(--fg);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 11px;
 }
@@ -372,7 +379,7 @@ dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; 
   padding: 0 4px;
   font-size: 10px;
   font-weight: 500;
-  color: var(--ctp-overlay1);
+  color: var(--fg);
   background: var(--ctp-surface0);
   border-radius: 8px;
   font-variant-numeric: tabular-nums;
@@ -392,7 +399,7 @@ dialog fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; 
   width: 12px;
   margin-right: 4px;
   margin-left: -8px;
-  color: var(--ctp-overlay0);
+  color: var(--fg);
   font-size: 9px;
   line-height: 1;
   text-align: center;
@@ -469,6 +476,7 @@ main {
 }
 
 .active-filters .filter-chip:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+:root[data-ghostty] .active-filters .filter-chip:hover { background: var(--ctp-base); }
 
 .active-filters .filter-chip::after { content: "×"; opacity: 0.6; font-size: 13px; }
 
@@ -477,7 +485,7 @@ main {
   padding: 3px 10px;
   background: transparent;
   border: 1px solid var(--ctp-red);
-  color: var(--ctp-red);
+  color: var(--broken);
   border-radius: 4px;
   font: inherit;
   font-size: 12px;
@@ -542,18 +550,18 @@ main {
 
 /* Trash sidebar entry */
 .hierarchy a.system.trash {
-  color: var(--ctp-overlay1);
+  color: var(--fg);
 }
 
 /* Trash card: dimmed but still scannable */
 .bm-card.trash {
-  opacity: 0.85;
+  opacity: 1;
 }
 
 .bm-card.trash .bm-thumb { opacity: 0.6; }
 
 .bm-card.trash .bm-title a {
-  color: var(--ctp-subtext0);
+  color: var(--fg);
 }
 
 .bm-card.trash .bm-title a:hover {
@@ -565,7 +573,7 @@ main {
   align-items: center;
   padding: 1px 7px;
   background: color-mix(in srgb, var(--ctp-overlay0) 22%, transparent);
-  color: var(--ctp-overlay2);
+  color: var(--fg);
   border-radius: 10px;
   font-size: 11px;
   font-weight: 500;
@@ -607,7 +615,7 @@ main {
 .bm-thumb.no-host {
   font-size: 30px;
   font-weight: 500;
-  color: var(--ctp-overlay0);
+  color: var(--fg);
 }
 
 .bm-card.inbox .bm-thumb { opacity: 0.7; }
@@ -663,14 +671,14 @@ main {
 }
 
 .bm-card .bm-meta .needs-review {
-  color: var(--ctp-peach);
+  color: var(--warning-text);
   font-weight: 500;
 }
 
 .bm-card .bm-meta .status-broken { color: var(--broken); font-weight: 500; }
 
 .bm-card.inbox {
-  opacity: 0.88;
+  opacity: 1;
 }
 
 .bm-card.inbox .bm-title a {
@@ -686,7 +694,7 @@ main {
   align-items: center;
   padding: 1px 7px;
   background: color-mix(in srgb, var(--ctp-peach) 18%, transparent);
-  color: var(--ctp-peach);
+  color: var(--warning-text);
   border-radius: 10px;
   font-size: 11px;
   font-weight: 500;
@@ -698,7 +706,7 @@ main {
 }
 
 .hierarchy a.system.inbox {
-  color: var(--ctp-peach);
+  color: var(--warning-text);
 }
 
 .tag-chip {
@@ -821,7 +829,7 @@ main {
   align-items: center;
   justify-content: center;
   font-size: 14px;
-  color: var(--ctp-subtext1);
+  color: var(--fg);
   z-index: 1000;
   pointer-events: none;
   opacity: 0;
