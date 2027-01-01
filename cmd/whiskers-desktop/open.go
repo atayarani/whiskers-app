@@ -27,15 +27,17 @@ func webAddress(address string) bool {
 }
 
 type FilingSuggestion struct {
-	Collections []string `json:"collections"`
-	Tags        []string `json:"tags"`
-	Reason      string   `json:"reason"`
+	TagSuggestions        []vault.RankedSuggestion `json:"tag_suggestions"`
+	CollectionSuggestions []vault.RankedSuggestion `json:"collection_suggestions"`
+	Collections           []string                 `json:"collections"`
+	Tags                  []string                 `json:"tags"`
+	Reason                string                   `json:"reason"`
 }
 
 // SuggestFiling suggests where an inbox capture belongs from its title and address alone. It does not
 // fetch the page.
 func (v *BookmarkView) SuggestFiling(ctx context.Context, path string) (FilingSuggestion, error) {
-	suggestion := FilingSuggestion{Collections: []string{}, Tags: []string{}}
+	suggestion := FilingSuggestion{Collections: []string{}, Tags: []string{}, TagSuggestions: []vault.RankedSuggestion{}, CollectionSuggestions: []vault.RankedSuggestion{}}
 	if !v.CanFileCapture() {
 		return suggestion, nil
 	}
@@ -62,5 +64,7 @@ func (v *BookmarkView) SuggestFiling(ctx context.Context, path string) (FilingSu
 	}
 	suggestion.Collections = append(suggestion.Collections, result.Candidates...)
 	suggestion.Tags = append(suggestion.Tags, result.Tags...)
+	suggestion.TagSuggestions = append(suggestion.TagSuggestions, result.TagSuggestions...)
+	suggestion.CollectionSuggestions = append(suggestion.CollectionSuggestions, result.CollectionSuggestions...)
 	return suggestion, nil
 }

@@ -42,13 +42,13 @@ func classifyProfile(t *testing.T, bio string) Classification {
 func TestSuggestionsFromFiledBookmarks(t *testing.T) {
 	t.Run("bio interests add no tags and pick no folder", func(t *testing.T) {
 		got := classifyProfile(t, "i like fashion, travel and home maintenance")
-		if got.Collection != "social/profiles" || !slices.Equal(got.Tags, []string{"instagram"}) {
+		if got.Collection != "" || len(got.Tags) != 0 || len(got.TagSuggestions) != 0 {
 			t.Fatalf("got %s %v %v", got.Collection, got.Tags, got.Reasons)
 		}
 	})
 	t.Run("a boundary that excludes a role wins over the site habit", func(t *testing.T) {
 		got := classifyProfile(t, "Actor and director")
-		if got.Collection != "people/screen" || !slices.Equal(got.Candidates, []string{"social/profiles"}) || !got.NeedsReview {
+		if got.Collection != "" || !slices.Contains(got.Candidates, "people/screen") || !got.NeedsReview {
 			t.Fatalf("got %s %v", got.Collection, got.Candidates)
 		}
 		// Without that exclusion the role is only listed.
@@ -56,7 +56,7 @@ func TestSuggestionsFromFiledBookmarks(t *testing.T) {
 		vocab.Collections[0].Boundary = "The general profile bucket."
 		vocab.Collections[2].Boundary = "Home maintenance. **Not:** actors (`people/screen`)."
 		meta := PageMetadata{URL: "https://www.instagram.com/sam/", Title: "Sam (@sam)", Kind: "profile", Description: "Actor and director", Outcome: "complete"}
-		if got := ClassifyCapture(ClassifyInput{Meta: meta}, vocab); got.Collection != "social/profiles" || !slices.Equal(got.Candidates, []string{"people/screen"}) {
+		if got := ClassifyCapture(ClassifyInput{Meta: meta}, vocab); got.Collection != "" || !slices.Contains(got.Candidates, "people/screen") {
 			t.Fatalf("got %s %v", got.Collection, got.Candidates)
 		}
 		if late := classifyProfile(t, "I spend my weekends watching any actor"); len(late.Candidates) != 0 {
@@ -72,7 +72,7 @@ func TestSuggestionsFromFiledBookmarks(t *testing.T) {
 		}
 	})
 	t.Run("an inferred placement always needs review and stays under 0.4", func(t *testing.T) {
-		got := classifyProfile(t, "Hello")
+		got := ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://unknown.test/x", Title: "Gridfinity bin", Outcome: "complete"}}, exampleVocab())
 		if !got.NeedsReview || got.Confidence <= 0 || got.Confidence >= 0.4 {
 			t.Fatalf("got review=%v confidence=%v", got.NeedsReview, got.Confidence)
 		}
@@ -104,7 +104,290 @@ func TestFiledExamplesSkipUnreviewedAndPrivateNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := FiledExample{Title: "Kept", Description: "Shown.", Host: "example.test", Collection: "guides"}
-	if len(queue.Vocab.Examples) != 1 || queue.Vocab.Examples[0] != want {
+	if len(queue.Vocab.Examples) != 1 || !slices.EqualFunc(queue.Vocab.Examples, []FiledExample{want}, func(a, b FiledExample) bool {
+		return a.Title == b.Title && a.Description == b.Description && a.Host == b.Host && a.Collection == b.Collection && slices.Equal(a.Tags, b.Tags)
+	}) {
 		t.Fatalf("got %+v", queue.Vocab.Examples)
 	}
+}
+
+// TestSuggestionReplay uses only synthetic records and withholds duplicates from each query.
+func TestSuggestionReplay(t *testing.T) {
+	type record struct{ title, description, host, collection, tag string }
+	records := []record{
+		{"Ceramic glazing basics", "Pottery glaze techniques", "craft.test", "craft/pottery", "pottery"},
+		{"Ceramic glazing colors", "Pottery glaze colors", "art.test", "craft/pottery", "pottery"},
+		{"Ceramic glazing guide", "Pottery glaze guide", "craft.test", "craft/pottery", "pottery"},
+		{"Sourdough baking basics", "Bread fermentation techniques", "food.test", "food/bread", "bread"},
+		{"Sourdough baking guide", "Bread fermentation guide", "art.test", "food/bread", "bread"},
+		{"Sourdough baking recipes", "Bread fermentation recipes", "food.test", "food/bread", "bread"},
+	}
+	for _, enriched := range []bool{false, true} {
+		var correct, covered, tags, tagSuggestions, tagHits int
+		for _, query := range records {
+			vocab := ClassificationVocab{Tags: []TagEntry{{Name: "pottery"}, {Name: "bread"}}, Collections: []CollectionBoundary{{Name: "craft/pottery"}, {Name: "food/bread"}}}
+			for _, example := range records {
+				if example.title == query.title {
+					continue
+				}
+				vocab.Examples = append(vocab.Examples, FiledExample{Title: example.title, Description: example.description, Host: example.host, Collection: example.collection, Tags: []string{example.tag}})
+			}
+			meta := PageMetadata{URL: "https://" + query.host + "/article", Title: query.title, Outcome: "complete"}
+			if enriched {
+				meta.Description = query.description
+			}
+			got := ClassifyCapture(ClassifyInput{Meta: meta}, vocab)
+			if got.Collection != "" {
+				covered++
+			}
+			if got.Collection == query.collection {
+				correct++
+			}
+			if slices.Contains(got.Tags, query.tag) {
+				tags++
+			}
+			tagSuggestions += len(got.TagSuggestions)
+			if slices.ContainsFunc(got.TagSuggestions, func(s RankedSuggestion) bool { return s.Name == query.tag }) {
+				tagHits++
+			}
+		}
+		workflow := "manual"
+		if enriched {
+			workflow = "enrichment"
+		}
+		t.Logf("%s: observations=%d collection_correct=%d collection_covered=%d tag_default_correct=%d tag_suggestion_correct=%d tag_suggestions=%d", workflow, len(records), correct, covered, tags, tagHits, tagSuggestions)
+	}
+}
+
+func TestTagSuggestionsAreIndependentAndNotDefaults(t *testing.T) {
+	vocab := ClassificationVocab{
+		Tags:        []TagEntry{{Name: "pottery", Aliases: []string{"ceramics"}}, {Name: "generic"}},
+		Collections: []CollectionBoundary{{Name: "one"}, {Name: "two"}},
+		Examples: []FiledExample{
+			{Title: "ceramic glaze guide", Collection: "one", Tags: []string{"pottery", "generic"}},
+			{Title: "ceramic glaze colors", Collection: "two", Tags: []string{"pottery", "generic"}},
+			{Title: "unrelated", Collection: "one", Tags: []string{"generic"}},
+		},
+	}
+	got := ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://example.test/a", Title: "ceramic glaze", Outcome: "complete"}}, vocab)
+	if got.Collection != "" || len(got.Tags) != 0 || len(got.TagSuggestions) < 1 || got.TagSuggestions[0].Name != "pottery" || got.TagSuggestions[0].Reason == "" {
+		t.Fatalf("unexpected suggestions: %+v", got)
+	}
+	plan := EnrichPlanItem{Action: "file", Meta: PageMetadata{Title: "ceramic glaze"}, Classification: got}
+	apply, ok := PlanToApply(plan, "revision")
+	if !ok || len(apply.Tags) != 0 {
+		t.Fatalf("inferred tags reached apply: %+v", apply)
+	}
+	vocab.Examples = vocab.Examples[:1]
+	got = ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://example.test/a", Title: "ceramic glaze", Outcome: "complete"}}, vocab)
+	if len(got.TagSuggestions) != 0 {
+		t.Fatalf("one example suggested tags: %+v", got.TagSuggestions)
+	}
+}
+
+func TestSiteHabitDoesNotSuggestPlacement(t *testing.T) {
+	vocab := exampleVocab()
+	got := ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://instagram.com/sam", Title: "Sam", Kind: "profile", Outcome: "complete"}}, vocab)
+	if got.Collection != "" || len(got.Candidates) != 0 || len(got.TagSuggestions) != 0 {
+		t.Fatalf("site-only evidence: %+v", got)
+	}
+}
+
+func TestSuggestionsRespectKindAndFallback(t *testing.T) {
+	vocab := ClassificationVocab{
+		Tags:        []TagEntry{{Name: "film", Description: "analog camera work"}, {Name: "cooking"}},
+		Collections: []CollectionBoundary{{Name: "photography"}},
+		Examples: []FiledExample{
+			{Title: "portrait photographer", Description: "photographer", Collection: "photography", Kind: "post", Tags: []string{"film"}},
+			{Title: "portrait photographer", Description: "photographer", Collection: "photography", Kind: "reel", Tags: []string{"film"}},
+		},
+	}
+	got := ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://instagram.com/person", Title: "portrait photographer", Kind: "profile", Description: "Actor who loves cooking", Outcome: "complete"}}, vocab)
+	if got.Collection != "" || len(got.TagSuggestions) != 0 {
+		t.Fatalf("post or hobby evidence reached profile: %+v", got)
+	}
+	got = ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://example.test/page", Title: "Guide", Description: "analog camera work", Outcome: "complete"}}, vocab)
+	if len(got.TagSuggestions) != 1 || got.TagSuggestions[0].Name != "film" {
+		t.Fatalf("tag description not matched: %+v", got)
+	}
+	got = ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://example.test/page", Title: "Guide", Description: "analog camera work", DescSource: "fallback", Outcome: "complete"}}, vocab)
+	if len(got.TagSuggestions) != 0 {
+		t.Fatalf("fallback description matched: %+v", got)
+	}
+}
+
+func TestAcceptanceCases(t *testing.T) {
+	t.Run("photographer profile matches across sites and explains alternatives", func(t *testing.T) {
+		vocab := ClassificationVocab{
+			Tags: []TagEntry{
+				{Name: "photography"},
+				{Name: "film-photography", Description: "35mm film and analog camera work"},
+				{Name: "portrait", Description: "Portrait photographer studio work"},
+				{Name: "instagram"},
+				{Name: "curated"},
+			},
+			Collections: []CollectionBoundary{
+				{Name: "photography/photographers", Boundary: "Working portrait photographers across sites."},
+				{Name: "photography/film", Boundary: "35mm film photography and analog cameras."},
+				{Name: "social/profiles", Boundary: "General social profiles."},
+			},
+			SiteTags: map[string]string{"instagram": "instagram"},
+		}
+		for i := range 6 {
+			host := []string{"instagram.com", "photo.test", "studio.test"}[i%3]
+			kind := ""
+			if host == "instagram.com" {
+				kind = "profile"
+			}
+			vocab.Examples = append(vocab.Examples, FiledExample{
+				Title:       fmt.Sprintf("Studio %d", i),
+				Description: "Portrait photographer working in Brooklyn",
+				Host:        host,
+				Collection:  "photography/photographers",
+				Tags:        []string{"photography", "portrait", "curated"},
+				Kind:        kind,
+			})
+			vocab.Examples = append(vocab.Examples, FiledExample{
+				Title:       fmt.Sprintf("Film artist %d", i),
+				Description: "35mm film analog camera work",
+				Host:        host,
+				Collection:  "photography/film",
+				Tags:        []string{"photography", "film-photography", "curated"},
+				Kind:        kind,
+			})
+		}
+		for i := range 20 {
+			vocab.Examples = append(vocab.Examples, FiledExample{
+				Title:       fmt.Sprintf("Daily %d", i),
+				Description: "Updates in town",
+				Host:        "instagram.com",
+				Collection:  "social/profiles",
+				Tags:        []string{"instagram", "curated"},
+				Kind:        "profile",
+			})
+		}
+		meta := ParsePageMetadata("https://www.instagram.com/maya/", "", "text/html", "", []byte(
+			`<title>Maya (@maya) • Instagram photos and videos</title><meta name=description content='1K Followers, 2 Following, 3 Posts - Maya (@maya) on Instagram: "Portrait photographer · 35mm film · Based in Brooklyn"'>`), false)
+		got := ClassifyCapture(ClassifyInput{Meta: meta}, vocab)
+		if got.Collection != "photography/photographers" && got.Collection != "photography/film" &&
+			!slices.Contains(got.Candidates, "photography/photographers") {
+			t.Fatalf("expected photography collection suggestion, got %+v", got)
+		}
+		if len(got.Tags) != 0 {
+			t.Fatalf("inferred tags became defaults: %v", got.Tags)
+		}
+		for _, want := range []string{"photography", "film-photography", "portrait"} {
+			if !slices.ContainsFunc(got.TagSuggestions, func(s RankedSuggestion) bool { return s.Name == want && s.Reason != "" }) {
+				t.Fatalf("missing tag suggestion %q in %+v", want, got.TagSuggestions)
+			}
+		}
+		for _, bad := range []string{"instagram", "curated"} {
+			if slices.ContainsFunc(got.TagSuggestions, func(s RankedSuggestion) bool { return s.Name == bad }) {
+				t.Fatalf("generic tag %q leaked into %+v", bad, got.TagSuggestions)
+			}
+		}
+		if len(got.CollectionSuggestions) < 2 {
+			t.Fatalf("expected winner/candidates with reasons, got %+v", got.CollectionSuggestions)
+		}
+		for _, s := range got.CollectionSuggestions {
+			if s.Reason == "" || strings.Contains(s.Reason, "Alternative collection for review") {
+				t.Fatalf("generic or empty collection reason: %+v", s)
+			}
+		}
+	})
+
+	t.Run("tied collections keep distinctive tag and explain each candidate", func(t *testing.T) {
+		vocab := ClassificationVocab{
+			Tags: []TagEntry{
+				{Name: "pottery"},
+				{Name: "common"},
+			},
+			Collections: []CollectionBoundary{
+				{Name: "alpha", Boundary: "First group."},
+				{Name: "beta", Boundary: "Second group."},
+			},
+			Examples: []FiledExample{
+				{Title: "Ceramic glaze kiln A1", Host: "a.test", Collection: "alpha", Tags: []string{"pottery", "common"}},
+				{Title: "Ceramic glaze kiln A2", Host: "b.test", Collection: "alpha", Tags: []string{"pottery", "common"}},
+				{Title: "Ceramic glaze kiln B1", Host: "c.test", Collection: "beta", Tags: []string{"pottery", "common"}},
+				{Title: "Ceramic glaze kiln B2", Host: "d.test", Collection: "beta", Tags: []string{"pottery", "common"}},
+				{Title: "Unrelated one", Host: "e.test", Collection: "alpha", Tags: []string{"common"}},
+				{Title: "Unrelated two", Host: "f.test", Collection: "beta", Tags: []string{"common"}},
+			},
+		}
+		got := ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://x.test/item", Title: "Ceramic glaze kiln", Outcome: "complete"}}, vocab)
+		if got.Collection != "" || !slices.Equal(got.Candidates, []string{"alpha", "beta"}) {
+			t.Fatalf("expected tie defer, got %+v", got)
+		}
+		if !slices.ContainsFunc(got.TagSuggestions, func(s RankedSuggestion) bool { return s.Name == "pottery" }) {
+			t.Fatalf("expected pottery suggestion: %+v", got.TagSuggestions)
+		}
+		for _, s := range got.CollectionSuggestions {
+			if !strings.Contains(s.Reason, "most similar bookmarks") {
+				t.Fatalf("candidate missing evidence reason: %+v", s)
+			}
+		}
+	})
+
+	t.Run("explicit domain rule beats filing habit and equal rules explain conflict", func(t *testing.T) {
+		vocab := exampleVocab()
+		vocab.DomainRules = []DomainRule{{Domain: "printables.com", Collection: "home/repairs"}}
+		got := ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://printables.com/model", Title: "Gridfinity bin", Outcome: "complete"}}, vocab)
+		if got.Collection != "home/repairs" || got.NeedsReview {
+			t.Fatalf("domain rule did not beat habit: %+v", got)
+		}
+		vocab.DomainRules = append(vocab.DomainRules, DomainRule{Domain: "printables.com", Collection: "making/prints"})
+		got = ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://printables.com/model", Title: "Gridfinity bin", Outcome: "complete"}}, vocab)
+		if got.Collection != "" || len(got.CollectionSuggestions) != 2 {
+			t.Fatalf("expected conflict defer: %+v", got)
+		}
+		for _, s := range got.CollectionSuggestions {
+			if !strings.Contains(s.Reason, "equal-priority domain rule") {
+				t.Fatalf("conflict candidate missing rule reason: %+v", s)
+			}
+		}
+	})
+
+	t.Run("duplicate examples do not satisfy two-independent-example threshold", func(t *testing.T) {
+		vocab := ClassificationVocab{
+			Tags:        []TagEntry{{Name: "pottery"}},
+			Collections: []CollectionBoundary{{Name: "one"}, {Name: "two"}},
+			Examples: []FiledExample{
+				{Title: "Ceramic glaze", Host: "a.test", Collection: "one", Tags: []string{"pottery"}},
+				{Title: "Ceramic glaze", Host: "a.test", Collection: "one", Tags: []string{"pottery"}},
+				{Title: "Unrelated", Host: "b.test", Collection: "two"},
+			},
+		}
+		got := ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://x.test/p", Title: "Ceramic glaze", Outcome: "complete"}}, vocab)
+		if got.Collection != "" || len(got.TagSuggestions) != 0 {
+			t.Fatalf("duplicate example counted twice: %+v", got)
+		}
+	})
+
+	t.Run("fallback descriptions and captions do not leak into filed examples", func(t *testing.T) {
+		if !isFallbackDescription("Instagram profile of @sam.") || !isFallbackDescription("Instagram post.") || isFallbackDescription("Portrait photographer") {
+			t.Fatalf("fallback description check failed")
+		}
+		if got := meaningfulURLWords("https://example.test/recipes/sourdough_starter/42", ""); got != "recipes sourdough starter" {
+			t.Fatalf("unexpected url words: %q", got)
+		}
+		if got := meaningfulURLWords("https://instagram.com/portrait_photographer/", "profile"); got != "" {
+			t.Fatalf("instagram handle leaked into url words: %q", got)
+		}
+		v, _ := setupEnrichFixture(t, map[string]string{
+			"AGENTS.md": testMarker + "\n", "_inbox/CONTEXT.md": "# Inbox\n", "guides/README.md": "# Guides\nGuides.\n",
+			"tags.yaml":      "tags: [{name: pottery}]\n",
+			"guides/post.md": "---\nurl: https://instagram.com/p/abc123\ntitle: Post by @sam\ntags: [pottery]\n---\nCaption mentioning cooking.\n<!-- /llm-managed -->\nPrivate.\n",
+			"guides/prof.md": "---\nurl: https://instagram.com/sam/\ntitle: Sam\ntags: [pottery]\n---\nActor who loves cooking.\n<!-- /llm-managed -->\nPrivate.\n",
+		})
+		queue, err := v.EnrichQueue(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ex := range queue.Vocab.Examples {
+			if strings.Contains(strings.ToLower(ex.Description), "cooking") {
+				t.Fatalf("caption or hobby leaked into example: %+v", ex)
+			}
+		}
+	})
 }

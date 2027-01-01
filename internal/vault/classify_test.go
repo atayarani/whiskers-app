@@ -45,7 +45,7 @@ func TestClassifyCapture(t *testing.T) {
 		if got.Action != "file" || got.Collection != "guides/maps" || got.NeedsReview || got.Confidence < 0.9 {
 			t.Fatalf("unexpected domain rule classification: %+v", got)
 		}
-		if !slices.Equal(got.Tags, []string{"atlas", "command-line", "reference"}) {
+		if !slices.Equal(got.Tags, []string{"atlas", "reference"}) {
 			t.Fatalf("unexpected tags: %v", got.Tags)
 		}
 		if !slices.Equal(got.UnmappedTags, []string{"unregistered-tag"}) {
@@ -130,8 +130,8 @@ func TestClassifyCapture(t *testing.T) {
 				Keywords:    []string{"go"},
 			},
 		}, vocab)
-		if !slices.Contains(got2.Tags, "go") {
-			t.Fatalf("expected explicit short tag match: %+v", got2.Tags)
+		if !slices.ContainsFunc(got2.TagSuggestions, func(s RankedSuggestion) bool { return s.Name == "go" }) {
+			t.Fatalf("expected short tag suggestion: %+v", got2.TagSuggestions)
 		}
 	})
 

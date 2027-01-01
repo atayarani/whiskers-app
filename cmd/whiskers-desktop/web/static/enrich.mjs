@@ -1,3 +1,4 @@
+import { collectionReason as collectionReasonForSelect, collectionSuggestions, renderTagChoices } from "./filing-suggestions.mjs";
 import { Call } from "/wails/runtime.js";
 import { actionsFor, draftOf, failureLabels, restoreChoice, toApply, useProfile } from "./enrich-draft.mjs";
 
@@ -17,6 +18,7 @@ export function initEnrich(loadData) {
   let previewReq;
   let plan;
   let applying = false;
+  let reasonID = 0;
 
   function actionLabel(entry) {
     if (entry.action === "file") return entry.classification.needs_review ? "File (needs review)" : "File";
@@ -110,8 +112,8 @@ export function initEnrich(loadData) {
   function collectionSelect(entry) {
     const select = control("select");
     select.add(new Option("Choose a collection…", ""));
-    const suggested = [entry.classification?.collection, ...(entry.classification?.candidates ?? [])]
-      .filter(name => plan.collections.includes(name));
+    const suggested = collectionSuggestions(entry.classification, plan.collections,
+      [entry.classification?.collection, ...(entry.classification?.candidates ?? [])]).map(item => item.name);
     for (const [label, names] of [["Suggested", suggested], ["All collections", plan.collections.filter(n => !suggested.includes(n))]]) {
       if (!names.length) continue;
       const group = document.createElement("optgroup");
@@ -187,8 +189,33 @@ export function initEnrich(loadData) {
       }
       inputs.title = field(filing, "Title", control("input", "text"));
       inputs.description = field(filing, "Description", control("textarea"));
+      const tagChoices = document.createElement("div");
+      filing.append(tagChoices);
       inputs.tags = field(filing, "Tags, separated by commas", control("input", "text"));
+      const tagPrefix = `enrich-tag-${++reasonID}`;
+      const renderTags = () => {
+        const tags = [...new Set(entry.choice.tags.split(",").map(tag => tag.trim()).filter(Boolean))];
+        renderTagChoices(tagChoices, entry.classification?.tag_suggestions, plan.tags ?? [], tags, (name, add) => {
+          entry.choice.tags = (add ? [...tags, name] : tags.filter(tag => tag !== name)).join(", ");
+          changed();
+          renderTags();
+        }, inputs.tags, tagPrefix);
+      };
+      inputs.tags.addEventListener("input", () => {
+        entry.choice.tags = inputs.tags.value;
+        renderTags();
+      });
       inputs.collection = field(filing, "Collection", collectionSelect(entry));
+      const collectionReason = document.createElement("p");
+      filing.append(collectionReason);
+      const showReason = collectionReasonForSelect(inputs.collection, collectionReason, `enrich-collection-reason-${++reasonID}`);
+      const renderCollectionReason = () => {
+        const items = collectionSuggestions(entry.classification, plan.collections,
+          [entry.classification?.collection, ...(entry.classification?.candidates ?? [])]);
+        showReason(entry.choice.collection, items);
+      };
+      renderTags();
+      renderCollectionReason();
       inputs.confirmed = field(filing, "I checked the collection and tags (file without a review flag)", control("input", "checkbox"));
       for (const name of ["title", "description", "tags", "confirmed"]) {
         const node = inputs[name];
@@ -202,6 +229,7 @@ export function initEnrich(loadData) {
         // Choosing a folder is the user's decision, so it selects and confirms the capture.
         const chosen = inputs.collection.value;
         entry.choice.collection = chosen;
+        renderCollectionReason();
         entry.choice.confirmed = !!chosen;
         entry.choice.include = !!chosen;
         if (chosen) entry.choice.action = "file";
@@ -221,7 +249,7 @@ export function initEnrich(loadData) {
     if (entry.apply_error) addLine(li, "Error", entry.apply_error);
     sync();
     if (!entry.apply) {
-      for (const node of li.querySelectorAll("input, textarea, select")) node.disabled = true;
+      for (const node of li.querySelectorAll("input, textarea, select, button:not([data-open])")) node.disabled = true;
     }
     return li;
   }
@@ -368,7 +396,7 @@ export function initEnrich(loadData) {
     closeButton.disabled = true;
     kindFilter.disabled = true;
     updateApply();
-    for (const node of results.querySelectorAll("input, textarea, select")) node.disabled = true;
+    for (const node of results.querySelectorAll("input, textarea, select, button:not([data-open])")) node.disabled = true;
     status.textContent = "Applying enrichment…";
 
     const totals = { filed: 0, review: 0, failed: 0, duplicates: 0, trashed: 0, errors: 0 };

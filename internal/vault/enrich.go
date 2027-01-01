@@ -247,7 +247,7 @@ func (v *Vault) EnrichQueue(includeFailed bool) (EnrichQueue, error) {
 		Vault:            v.Name(),
 		Items:            []EnrichQueueItem{},
 		SkippedPaths:     []string{},
-		Vocab:            ClassificationVocab{Tags: tags, Collections: boundaries, DomainRules: domainRules, Examples: filedExamples(data), SiteTags: siteTags(data)},
+		Vocab:            ClassificationVocab{Tags: tags, Collections: boundaries, DomainRules: domainRules, Examples: filedExamples(data, tags), SiteTags: siteTags(data)},
 		RegistryRevision: Revision(registryRaw),
 	}
 

@@ -15,22 +15,23 @@ import (
 // FiledExample is one filed bookmark, used as evidence for where a similar page belongs. It holds
 // no private notes.
 type FiledExample struct {
-	Title       string `json:"title"`
-	Description string `json:"description,omitempty"`
-	Host        string `json:"host"`
-	Collection  string `json:"collection"`
+	Title       string   `json:"title"`
+	Description string   `json:"description,omitempty"`
+	Host        string   `json:"host"`
+	Collection  string   `json:"collection"`
+	Tags        []string `json:"tags,omitempty"`
+	Kind        string   `json:"kind,omitempty"`
+	URLWords    string   `json:"url_words,omitempty"`
+	Creator     string   `json:"creator,omitempty"`
 }
 
-// The limits and weights below were chosen by replaying a library of about 1,900 filed bookmarks
-// through the classifier. With them, a strong vote was right about 85% of the time and a weak one
-// about 60%, so every suggestion still needs review.
+// These limits come from a replay of about 1,900 filed bookmarks through an earlier classifier, which
+// also counted the site. They were not measured again on a real library after that signal was removed,
+// so every suggestion still needs review.
 const (
 	similarNeighbours = 15
 	similarMinScore   = 0.05
 	similarMinShare   = 0.4
-	siteMinShare      = 0.5
-	siteMinCount      = 3
-	sameSiteBonus     = 1.5
 	wordsOnlyLimit    = 50 // below this many filings, boundary words are the only evidence
 )
 
@@ -42,9 +43,8 @@ type collectionSuggestion struct {
 	collection string
 	strength   string // "strong", "fair", or "weak"
 	reason     string
-	note       string   // why an alternative is listed
-	role       string   // the profile role that led here
-	runnersUp  []string // other collections that similar bookmarks are in, best first
+	note       string // why an alternative is listed
+	role       string // the profile role that led here
 }
 
 // inferredConfidence stays below 0.4. At 0.4 and above, resolving an unrelated tag proposal would
@@ -66,18 +66,58 @@ func exampleTerms(title, description string) []string {
 	return uniqueMeaningfulTerms(title + " " + description)
 }
 
-// similarCollection lets the most similar filed bookmarks vote on a collection.
-func similarCollection(title, description, host string, examples []FiledExample, allowed map[string]bool) (collectionSuggestion, bool) {
+type neighbour struct {
+	score        float64
+	example      FiledExample
+	words        []string
+	creatorMatch bool
+}
+
+func normalizeCreator(raw string) string {
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(raw), "@"))
+}
+
+func exampleIdentity(example FiledExample, withCollection bool) string {
+	base := example.Host + "\x00" + strings.ToLower(strings.TrimSpace(example.Title)) + "\x00" + example.URLWords
+	if withCollection {
+		return base + "\x00" + example.Collection
+	}
+	return base
+}
+
+func isFallbackDescription(desc string) bool {
+	return strings.HasPrefix(desc, "Instagram profile of ") ||
+		strings.HasPrefix(desc, "Instagram post by ") ||
+		strings.HasPrefix(desc, "Instagram reel by ") ||
+		desc == "Instagram post." || desc == "Instagram reel."
+}
+
+func nearestExamples(title, description, host, kind, urlWords, creator string, examples []FiledExample, allowed map[string]bool) []neighbour {
+	terms := func(title, description, host string) []string {
+		words := exampleTerms(title, description)
+		return slices.DeleteFunc(words, func(word string) bool { return word == siteLabel(host) || word == "instagram" })
+	}
 	docs := make([][]string, len(examples))
 	frequency := map[string]int{}
 	for i, example := range examples {
-		docs[i] = exampleTerms(example.Title, example.Description)
+		desc := example.Description
+		if isFallbackDescription(desc) {
+			desc = ""
+		}
+		if example.Kind == "post" || example.Kind == "reel" {
+			desc = ""
+		}
+		docs[i] = terms(example.Title, desc+" "+example.URLWords, example.Host)
 		for _, term := range docs[i] {
 			frequency[term]++
 		}
 	}
-	// Terms in much of the library say nothing about a collection.
+	// Terms in much of the library say nothing about a collection. In small vaults, keep topical
+	// terms that appear in several examples and let IDF downweight broader ones.
 	common := max(3, len(examples)*15/100)
+	if len(examples) < wordsOnlyLimit {
+		common = max(3, len(examples)-1)
+	}
 	weight := func(term string) float64 {
 		n := frequency[term]
 		if n == 0 {
@@ -92,28 +132,31 @@ func similarCollection(title, description, host string, examples []FiledExample,
 		}
 		return math.Sqrt(sum)
 	}
+	queryTerms := terms(title, description+" "+urlWords, host)
 	query := map[string]bool{}
-	for _, term := range exampleTerms(title, description) {
+	for _, term := range queryTerms {
 		if n := frequency[term]; n > 0 && n <= common {
 			query[term] = true
 		}
 	}
-	queryNorm := norm(exampleTerms(title, description))
+	queryNorm := norm(queryTerms)
 	if len(query) == 0 || queryNorm == 0 {
-		return collectionSuggestion{}, false
+		return nil
 	}
-	type neighbour struct {
-		score   float64
-		example FiledExample
+	queryCreator := ""
+	if kind != "profile" {
+		queryCreator = normalizeCreator(creator)
 	}
 	var nearest []neighbour
 	for i, example := range examples {
-		if !allowed[example.Collection] {
+		if !allowed[example.Collection] || kind != "" && example.Kind != "" && example.Kind != kind {
 			continue
 		}
 		var shared float64
+		var words []string
 		for _, term := range docs[i] {
 			if query[term] {
+				words = append(words, term)
 				shared += weight(term)
 			}
 		}
@@ -121,7 +164,11 @@ func similarCollection(title, description, host string, examples []FiledExample,
 			continue
 		}
 		if score := shared / (queryNorm * norm(docs[i])); score >= similarMinScore {
-			nearest = append(nearest, neighbour{score, example})
+			creatorMatch := queryCreator != "" && example.Creator != "" && queryCreator == normalizeCreator(example.Creator)
+			if creatorMatch {
+				score = min(score*1.1, 1.0)
+			}
+			nearest = append(nearest, neighbour{score: score, example: example, words: words, creatorMatch: creatorMatch})
 		}
 	}
 	slices.SortStableFunc(nearest, func(a, b neighbour) int {
@@ -131,99 +178,152 @@ func similarCollection(title, description, host string, examples []FiledExample,
 			}
 			return 1
 		}
-		return strings.Compare(a.example.Collection+"\x00"+a.example.Title, b.example.Collection+"\x00"+b.example.Title)
+		return strings.Compare(a.example.Collection+"\x00"+a.example.Title+"\x00"+a.example.Host, b.example.Collection+"\x00"+b.example.Title+"\x00"+b.example.Host)
 	})
-	nearest = nearest[:min(len(nearest), similarNeighbours)]
-
-	votes := map[string]float64{}
-	count := map[string]int{}
-	closest := map[string]string{}
-	var total float64
-	for _, n := range nearest {
-		score := n.score
-		if n.example.Host == host {
-			score *= sameSiteBonus
-		}
-		collection := n.example.Collection
-		votes[collection] += score
-		total += score
-		count[collection]++
-		if closest[collection] == "" {
-			closest[collection] = n.example.Title
-		}
-	}
-	best := ""
-	for collection, score := range votes {
-		if best == "" || score > votes[best] || score == votes[best] && collection < best {
-			best = collection
-		}
-	}
-	if best == "" || count[best] < 2 || votes[best]/total < similarMinShare {
-		return collectionSuggestion{}, false
-	}
-	var runnersUp []string
-	for collection := range votes {
-		if collection != best && count[collection] >= 2 {
-			runnersUp = append(runnersUp, collection)
-		}
-	}
-	slices.SortFunc(runnersUp, func(a, b string) int {
-		if votes[a] != votes[b] {
-			if votes[a] > votes[b] {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a, b)
-	})
-	return collectionSuggestion{
-		runnersUp:  runnersUp,
-		collection: best,
-		strength:   shareStrength(votes[best] / total),
-		reason: fmt.Sprintf("%d of your %d most similar bookmarks are in %s, such as %s",
-			count[best], len(nearest), best, strconv.Quote(truncateUTF8(closest[best], 80))),
-	}, true
+	return nearest[:min(len(nearest), similarNeighbours)]
 }
 
-// siteCollection reports the collection that already holds most of the bookmarks from a site.
-func siteCollection(host string, examples []FiledExample, allowed map[string]bool) (collectionSuggestion, bool) {
-	count := map[string]int{}
-	total := 0
-	for _, example := range examples {
-		if example.Host == host {
-			total++
-			count[example.Collection]++
+type neighbourSummary struct {
+	votes        map[string]float64
+	count        map[string]int
+	closest      map[string]string
+	words        map[string][]string
+	creatorMatch map[string]bool
+	total        float64
+	uniqueTotal  int
+}
+
+func summarizeNeighbours(nearest []neighbour) neighbourSummary {
+	summary := neighbourSummary{
+		votes:        map[string]float64{},
+		count:        map[string]int{},
+		closest:      map[string]string{},
+		words:        map[string][]string{},
+		creatorMatch: map[string]bool{},
+	}
+	seen := map[string]bool{}
+	for _, n := range nearest {
+		id := exampleIdentity(n.example, true)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		c := n.example.Collection
+		summary.votes[c] += n.score
+		summary.total += n.score
+		summary.count[c]++
+		summary.uniqueTotal++
+		if summary.closest[c] == "" {
+			summary.closest[c] = n.example.Title
+		}
+		if n.creatorMatch {
+			summary.creatorMatch[c] = true
+		}
+		for _, word := range n.words {
+			if len(summary.words[c]) < 3 && !slices.Contains(summary.words[c], word) {
+				summary.words[c] = append(summary.words[c], word)
+			}
 		}
 	}
-	best := ""
-	for collection, n := range count {
-		if allowed[collection] && (best == "" || n > count[best] || n == count[best] && collection < best) {
-			best = collection
+	return summary
+}
+
+func formatNeighbourReason(collection string, s neighbourSummary) string {
+	reason := fmt.Sprintf("%d of your %d most similar bookmarks are in %s, such as %s",
+		s.count[collection], s.uniqueTotal, collection, strconv.Quote(truncateUTF8(s.closest[collection], 80)))
+	if words := s.words[collection]; len(words) > 0 {
+		reason += fmt.Sprintf(" (matched: %s)", strings.Join(words, ", "))
+	}
+	if s.creatorMatch[collection] {
+		reason += "; same creator"
+	}
+	return reason
+}
+
+var urlBoilerplate = map[string]bool{
+	"www": true, "article": true, "articles": true, "post": true, "posts": true, "blog": true,
+	"index": true, "about": true, "contact": true, "home": true, "category": true, "categories": true,
+	"tag": true, "tags": true, "user": true, "users": true, "author": true, "authors": true,
+	"archive": true, "archives": true, "wiki": true, "docs": true, "doc": true, "item": true,
+	"items": true, "story": true, "stories": true, "news": true, "feed": true, "search": true,
+	"login": true, "signup": true, "account": true, "accounts": true, "profile": true, "profiles": true,
+	"watch": true, "video": true, "videos": true, "photo": true, "photos": true, "guide": true,
+	"guides": true, "page": true, "pages": true, "html": true, "php": true, "aspx": true,
+	"json": true, "rss": true, "xml": true, "pdf": true, "png": true, "jpg": true,
+}
+
+// meaningfulURLWords keeps descriptive path words, not handles, boilerplate, or opaque IDs.
+func meaningfulURLWords(rawURL, kind string) string {
+	if kind != "" {
+		return ""
+	}
+	link, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	hostLabel := siteLabel(link.Hostname())
+	var words []string
+	seen := map[string]bool{}
+	for _, segment := range strings.Split(link.Path, "/") {
+		compound := strings.ContainsAny(segment, "-_")
+		if !compound && len(segment) < 4 {
+			continue
+		}
+		for _, word := range uniqueMeaningfulTerms(segment) {
+			if (!compound && len(word) < 4) || strings.ContainsAny(word, "0123456789") || urlBoilerplate[word] || word == hostLabel || seen[word] {
+				continue
+			}
+			seen[word] = true
+			words = append(words, word)
 		}
 	}
-	if best == "" || count[best] < siteMinCount || float64(count[best]) < siteMinShare*float64(total) {
-		return collectionSuggestion{}, false
-	}
-	return collectionSuggestion{
-		collection: best,
-		strength:   shareStrength(float64(count[best]) / float64(total)),
-		reason:     fmt.Sprintf("%d of your %d bookmarks from %s are in %s", count[best], total, host, best),
-	}, true
+	return truncateUTF8(strings.Join(words, " "), 160)
 }
 
 // filedExamples returns the evidence for suggestions: each filed bookmark's title, generated
-// description, site, and collection.
-func filedExamples(data Snapshot) []FiledExample {
+// description, site, canonical tags, and collection.
+func filedExamples(data Snapshot, tags []TagEntry) []FiledExample {
+	lookup, _ := buildTagMatcher(tags)
 	examples := []FiledExample{}
 	for _, b := range data.Bookmarks {
 		if b.Kind != "filed" || b.NeedsReview || !userCollection(data, b.Collection) {
 			continue
 		}
+		var canonicalTags []string
+		for _, tag := range b.Tags {
+			canonical := lookup[strings.ToLower(strings.TrimSpace(tag))]
+			if canonical != "" && !slices.Contains(canonicalTags, canonical) {
+				canonicalTags = append(canonicalTags, canonical)
+			}
+		}
+		kind, handle := "", ""
+		if siteLabel(b.Host) == "instagram" {
+			if link, err := url.Parse(b.URL); err == nil {
+				kind, handle = instagramPage(link.Path)
+			}
+		}
+		desc := truncateUTF8(b.Blurb, maxExampleDescription)
+		if isFallbackDescription(desc) {
+			desc = ""
+		}
+		if kind == "profile" {
+			_, desc = profileEvidence(desc)
+		} else if kind == "post" || kind == "reel" {
+			desc = ""
+		}
+		creator := normalizeCreator(b.author)
+		if creator == "" && kind != "profile" && handle != "" {
+			creator = normalizeCreator(handle)
+		}
 		examples = append(examples, FiledExample{
 			Title:       b.Title,
-			Description: truncateUTF8(b.Blurb, maxExampleDescription),
+			Description: desc,
 			Host:        b.Host,
 			Collection:  b.Collection,
+			Tags:        canonicalTags,
+			Kind:        kind,
+			URLWords:    meaningfulURLWords(b.URL, kind),
+			Creator:     creator,
 		})
 	}
 	return examples
@@ -288,45 +388,86 @@ func bareHost(rawURL string) string {
 // A role in a profile bio names what the account is. Other bio words are only interests.
 var profileRoles = []string{"actor", "actress", "author", "chef", "comedian", "dancer", "illustrator", "musician", "photographer", "rapper", "singer"}
 
+var profileClauseSplit = regexp.MustCompile(`[·•|\n;,.]+`)
+var profileInterestCut = regexp.MustCompile(`(?i)\b(?:who|loves?|likes?|enjoys?|passionate|obsessed|enthusiast|addict|fan of|hobb(?:y|ies)|based in|living in|lives in|located|dm\b|bookings?|collabs?|contact|follow|watch(?:ing)?|weekends?)\b`)
+
+// profileEvidence returns the stated role and work descriptors from a profile bio. If no role
+// appears near the start of the bio, it returns empty strings so hobbies never steer suggestions.
+func profileEvidence(bio string) (role, text string) {
+	words := tokenizeText(bio)
+	head := words[:min(len(words), 4)]
+	for _, candidate := range profileRoles {
+		if slices.Contains(head, candidate) {
+			role = candidate
+			break
+		}
+	}
+	if role == "" {
+		return "", ""
+	}
+	var kept []string
+	for _, clause := range profileClauseSplit.Split(bio, -1) {
+		clause = strings.TrimSpace(clause)
+		if clause == "" {
+			continue
+		}
+		if loc := profileInterestCut.FindStringIndex(clause); loc != nil {
+			clause = strings.TrimSpace(clause[:loc[0]])
+			if clause == "" {
+				continue
+			}
+			if slices.Contains(tokenizeText(clause), role) {
+				kept = append(kept, clause)
+			}
+			break
+		}
+		kept = append(kept, clause)
+		if len(kept) >= 2 && len(strings.Join(kept, " ")) >= 60 {
+			break
+		}
+	}
+	if len(kept) == 0 {
+		return role, role
+	}
+	return role, truncateUTF8(strings.Join(kept, " "), 120)
+}
+
 // boundaryRedirect matches "actor accounts (`people/film-stars`)" in a "Not:" clause.
 var boundaryRedirect = regexp.MustCompile("([^,;:()`]+)\\(\\s*`([^`]+)`")
 
 // roleCollection follows the redirects that collection boundaries give for a role. A role counts only
 // near the start of a bio, where an account states what it is.
 func roleCollection(bio string, collections []CollectionBoundary, allowed map[string]bool) (collectionSuggestion, bool) {
-	words := tokenizeText(bio)
-	words = words[:min(len(words), 4)]
-	for _, role := range profileRoles {
-		if !slices.Contains(words, role) {
-			continue
-		}
-		mentions := map[string]int{}
-		for _, c := range collections {
-			_, exclude := splitBoundaryExclusions(c.Boundary)
-			for _, match := range boundaryRedirect.FindAllStringSubmatch(exclude, -1) {
-				terms := tokenizeText(match[1])
-				target := strings.Trim(match[2], "/")
-				if allowed[target] && (slices.Contains(terms, role+"s") || slices.Contains(terms, role)) {
-					mentions[target]++
-				}
+	role, _ := profileEvidence(bio)
+	if role == "" {
+		return collectionSuggestion{}, false
+	}
+	mentions := map[string]int{}
+	for _, c := range collections {
+		_, exclude := splitBoundaryExclusions(c.Boundary)
+		for _, match := range boundaryRedirect.FindAllStringSubmatch(exclude, -1) {
+			terms := tokenizeText(match[1])
+			target := strings.Trim(match[2], "/")
+			if allowed[target] && (slices.Contains(terms, role+"s") || slices.Contains(terms, role)) {
+				mentions[target]++
 			}
 		}
-		best, tied := "", false
-		for target, n := range mentions {
-			switch {
-			case best == "" || n > mentions[best]:
-				best, tied = target, false
-			case n == mentions[best]:
-				tied = true
-			}
+	}
+	best, tied := "", false
+	for target, n := range mentions {
+		switch {
+		case best == "" || n > mentions[best]:
+			best, tied = target, false
+		case n == mentions[best]:
+			tied = true
 		}
-		if best != "" && !tied {
-			return collectionSuggestion{
-				collection: best,
-				role:       role,
-				reason:     fmt.Sprintf("the profile says %q, and your collection boundaries send %ss to %s", role, role, best),
-			}, true
-		}
+	}
+	if best != "" && !tied {
+		return collectionSuggestion{
+			collection: best,
+			role:       role,
+			reason:     fmt.Sprintf("the profile says %q, and your collection boundaries send %ss to %s", role, role, best),
+		}, true
 	}
 	return collectionSuggestion{}, false
 }
@@ -346,4 +487,119 @@ func excludesRole(name string, role collectionSuggestion, collections []Collecti
 		}
 	}
 	return false
+}
+
+// rankTagSuggestions compares neighbor support with the reviewed library frequency.
+func rankTagSuggestions(direct []RankedSuggestion, selected []string, nearest []neighbour, vocab ClassificationVocab, host, kind string) []RankedSuggestion {
+	type ranked struct {
+		suggestion RankedSuggestion
+		score      float64
+	}
+	lookup, _ := buildTagMatcher(vocab.Tags)
+	counts := map[string]int{}
+	seenVault := map[string]bool{}
+	totalExamples := 0
+	for _, example := range vocab.Examples {
+		id := exampleIdentity(example, false)
+		if seenVault[id] {
+			continue
+		}
+		seenVault[id] = true
+		totalExamples++
+		seen := map[string]bool{}
+		for _, name := range example.Tags {
+			canonical := lookup[strings.ToLower(strings.TrimSpace(name))]
+			if canonical != "" && !seen[canonical] {
+				counts[canonical]++
+				seen[canonical] = true
+			}
+		}
+	}
+	support, weights := map[string]int{}, map[string]float64{}
+	seenNearest := map[string]bool{}
+	uniqueNeighbors := 0
+	var total float64
+	for _, n := range nearest {
+		id := exampleIdentity(n.example, false)
+		if seenNearest[id] {
+			continue
+		}
+		seenNearest[id] = true
+		uniqueNeighbors++
+		total += n.score
+		seen := map[string]bool{}
+		for _, name := range n.example.Tags {
+			canonical := lookup[strings.ToLower(strings.TrimSpace(name))]
+			if canonical != "" && !seen[canonical] {
+				support[canonical]++
+				weights[canonical] += n.score
+				seen[canonical] = true
+			}
+		}
+	}
+	hostLabel := siteLabel(host)
+	results := map[string]ranked{}
+	eligible := func(name string, fromHistory bool) bool {
+		if name == "" || slices.Contains(selected, name) || vocab.SiteTags[name] != "" {
+			return false
+		}
+		if (fromHistory || kind != "") && hostLabel != "" && lettersAndDigits(name) == hostLabel {
+			return false
+		}
+		return true
+	}
+	for _, suggestion := range direct {
+		if !eligible(suggestion.Name, false) {
+			continue
+		}
+		if existing, ok := results[suggestion.Name]; ok {
+			if suggestion.Reason != "" && !strings.Contains(existing.suggestion.Reason, suggestion.Reason) {
+				existing.suggestion.Reason += "; " + suggestion.Reason
+			}
+			results[suggestion.Name] = existing
+			continue
+		}
+		results[suggestion.Name] = ranked{suggestion, 2}
+	}
+	for name, count := range support {
+		if count < 2 || total == 0 || totalExamples == 0 || !eligible(name, true) {
+			continue
+		}
+		share := weights[name] / total
+		frequency := float64(counts[name]) / float64(totalExamples)
+		lift := share * math.Log((share+0.01)/(frequency+0.01))
+		if existing, ok := results[name]; ok {
+			if share > frequency {
+				existing.score += max(lift, 0)
+			}
+			existing.suggestion.Reason += fmt.Sprintf("; %d of %d similar bookmarks use this tag", count, uniqueNeighbors)
+			results[name] = existing
+			continue
+		}
+		if share <= frequency || share < 0.25 || lift < 0.15 {
+			continue
+		}
+		results[name] = ranked{RankedSuggestion{
+			Name:   name,
+			Reason: fmt.Sprintf("%d of %d similar bookmarks use this tag (%d%% of vault)", count, uniqueNeighbors, int(math.Round(frequency*100))),
+		}, lift}
+	}
+	var ordered []ranked
+	for _, item := range results {
+		ordered = append(ordered, item)
+	}
+	slices.SortFunc(ordered, func(a, b ranked) int {
+		if a.score > b.score {
+			return -1
+		}
+		if a.score < b.score {
+			return 1
+		}
+		return strings.Compare(a.suggestion.Name, b.suggestion.Name)
+	})
+	out := []RankedSuggestion{}
+	for _, item := range ordered[:min(5, len(ordered))] {
+		out = append(out, item.suggestion)
+	}
+	return out
 }

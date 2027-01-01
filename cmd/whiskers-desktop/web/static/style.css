@@ -855,6 +855,10 @@ main {
 #enrich-results .enrich-field > :is(input, textarea, select) { width: 100%; box-sizing: border-box; font: inherit; }
 #enrich-results textarea { min-height: 3.5em; resize: vertical; }
 #enrich-results .enrich-check { display: flex; gap: 6px; align-items: baseline; margin: 4px 0; }
+.tag-choices { display: grid; gap: 6px; margin: 4px 0; }
+.tag-choices section { display: grid; gap: 4px; }
+.tag-choice-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.tag-choice-reason { color: var(--muted); font-size: 0.9em; }
 
 /* --- editing mode --- */
 

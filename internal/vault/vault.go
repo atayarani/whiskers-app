@@ -110,6 +110,7 @@ type Bookmark struct {
 	TrashedFrom        string       `json:"trashed_from,omitempty" yaml:"trashed_from"`
 	TrashedAt          string       `json:"-" yaml:"trashed_at"`
 	proposedCollection string
+	author             string
 }
 
 type Collection struct {
@@ -278,6 +279,7 @@ func readBookmark(tree fs.FS, name, dir, kind string) (Bookmark, error) {
 	type bookmarkHeader struct {
 		Bookmark           `yaml:",inline"`
 		ProposedCollection yaml.Node `yaml:"proposed_collection"`
+		Author             yaml.Node `yaml:"author"`
 	}
 	var fields bookmarkHeader
 	if err := yaml.Unmarshal([]byte(header), &fields); err == nil {
@@ -290,6 +292,9 @@ func readBookmark(tree fs.FS, name, dir, kind string) (Bookmark, error) {
 		}
 	}
 	b := fields.Bookmark
+	if fields.Author.Kind == yaml.ScalarNode && fields.Author.Tag == "!!str" {
+		b.author = cleanSingleLine(fields.Author.Value, 200)
+	}
 	var proposal struct {
 		Name string `yaml:"name"`
 	}

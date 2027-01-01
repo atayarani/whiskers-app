@@ -1,3 +1,4 @@
+import { collectionReason, collectionSuggestions, renderTagChoices } from "./filing-suggestions.mjs";
 import { Call, Events } from "/wails/runtime.js";
 import { bookmarkChanges } from "./edit-draft.mjs";
 import { initTagManager } from "./tag-manager.mjs";
@@ -790,6 +791,20 @@ import { createTagFilterState } from "./tags.mjs";
   let filing;
   let filingTags = [];
   const chosenTags = new Set();
+  let filingSuggestion;
+  let filingCollectionSuggestions = [];
+  function renderFilingChoices() {
+    renderTagChoices($("filing-tag-choices"), filingSuggestion?.tag_suggestions, filingTags, [...chosenTags], (name, add) => {
+      if (add) chosenTags.add(name);
+      else chosenTags.delete(name);
+      renderFilingTags();
+      renderFilingChoices();
+    }, $("filing-tag-filter"), "filing-tag");
+  }
+  const showFilingReason = collectionReason($("filing-collection"), $("filing-suggestion"), "filing-suggestion");
+  $("filing-collection").addEventListener("change", () => {
+    showFilingReason($("filing-collection").value, filingCollectionSuggestions, !!filingSuggestion);
+  });
   function renderFilingTags() {
     const filter = $("filing-tag-filter").value.trim().toLowerCase();
     const shown = filingTags.filter(name => chosenTags.has(name) || name.toLowerCase().includes(filter));
@@ -801,6 +816,7 @@ import { createTagFilterState } from "./tags.mjs";
       if (option.selected) chosenTags.add(option.value);
       else chosenTags.delete(option.value);
     }
+    renderFilingChoices();
   });
   els.list.addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-file]");
@@ -821,7 +837,12 @@ import { createTagFilterState } from "./tags.mjs";
       $("filing-bookmark").textContent = moving ? `${bookmark.title || bookmark.url} (${bookmark.collection})` : bookmark.title || bookmark.url;
       // Suggestions are optional. Filing works without them.
       const suggestion = moving ? null : await Call.ByName("main.BookmarkView.SuggestFiling", bookmark.path).catch(() => null);
-      const suggested = (suggestion?.collections ?? []).filter(name => options.collections.includes(name));
+      filingSuggestion = suggestion;
+      filingCollectionSuggestions = collectionSuggestions(suggestion, options.collections, suggestion?.collections ?? []);
+      if (suggestion?.reason && filingCollectionSuggestions[0] && !filingCollectionSuggestions[0].reason) {
+        filingCollectionSuggestions[0].reason = suggestion.reason;
+      }
+      const suggested = filingCollectionSuggestions.map(item => item.name);
       const group = (label, names) => {
         const node = document.createElement("optgroup");
         node.label = label;
@@ -831,13 +852,14 @@ import { createTagFilterState } from "./tags.mjs";
       $("filing-collection").replaceChildren(new Option("Choose a collection", ""),
         ...(suggested.length ? [group("Suggested", suggested)] : []),
         group("All collections", options.collections.filter(name => !suggested.includes(name))));
-      $("filing-suggestion").textContent = suggestion?.reason ? `Suggested ${suggested[0]}: ${suggestion.reason}.` : "";
+      $("filing-suggestion").textContent = "";
       for (const id of ["filing-tags-label", "filing-tag-filter", "filing-tags", "filing-tags-hint"]) $(id).hidden = moving;
       filingTags = options.tags;
       chosenTags.clear();
       for (const name of suggestion?.tags ?? []) if (filingTags.includes(name)) chosenTags.add(name);
       $("filing-tag-filter").value = "";
       renderFilingTags();
+      renderFilingChoices();
       $("filing-status").textContent = "";
       filingDialog.showModal();
     } catch (error) {

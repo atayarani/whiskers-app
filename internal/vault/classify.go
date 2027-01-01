@@ -3,8 +3,10 @@ package vault
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/url"
 	"path"
 	"slices"
@@ -45,19 +47,26 @@ type ClassifyInput struct {
 	ImportedTags       []string     `json:"imported_tags,omitempty"`
 }
 
+type RankedSuggestion struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
 type Classification struct {
-	Action       string   `json:"action"` // "file", "defer", "fail"
-	Collection   string   `json:"collection,omitempty"`
-	Tags         []string `json:"tags"`
-	NeedsReview  bool     `json:"needs_review"`
-	Confidence   float64  `json:"confidence"`
-	Strength     string   `json:"strength,omitempty"` // of an inferred placement: "strong", "fair", or "weak"
-	Evidence     string   `json:"evidence,omitempty"` // why this collection
-	Candidates   []string `json:"candidates,omitempty"`
-	UnmappedTags []string `json:"unmapped_tags,omitempty"`
-	UnmappedCol  string   `json:"unmapped_collection,omitempty"`
-	Reasons      []string `json:"reasons,omitempty"`
-	ReviewNeeds  []string `json:"review_reasons,omitempty"` // why a filing would be marked needs_review
+	TagSuggestions        []RankedSuggestion `json:"tag_suggestions"`
+	CollectionSuggestions []RankedSuggestion `json:"collection_suggestions"`
+	Action                string             `json:"action"` // "file", "defer", "fail"
+	Collection            string             `json:"collection,omitempty"`
+	Tags                  []string           `json:"tags"`
+	NeedsReview           bool               `json:"needs_review"`
+	Confidence            float64            `json:"confidence"`
+	Strength              string             `json:"strength,omitempty"` // of an inferred placement: "strong", "fair", or "weak"
+	Evidence              string             `json:"evidence,omitempty"` // why this collection
+	Candidates            []string           `json:"candidates,omitempty"`
+	UnmappedTags          []string           `json:"unmapped_tags,omitempty"`
+	UnmappedCol           string             `json:"unmapped_collection,omitempty"`
+	Reasons               []string           `json:"reasons,omitempty"`
+	ReviewNeeds           []string           `json:"review_reasons,omitempty"` // why a filing would be marked needs_review
 }
 
 func (v *Vault) readDomainRules() ([]DomainRule, error) {
@@ -134,36 +143,104 @@ func pathMatchesPrefix(urlPath, prefix string) bool {
 	return urlPath == prefix || strings.HasPrefix(urlPath, prefix+"/")
 }
 
-// suggestByExample prefers what similar bookmarks show over the general collection for a site. It
-// also lists other collections that the user can choose. A role in a profile replaces a suggestion
-// only when that collection's own boundary excludes the role. Otherwise it is only listed, because in
-// a replay of a real library a role rarely matched where the user had filed the account.
-func suggestByExample(meta PageMetadata, host string, vocab ClassificationVocab, allowed map[string]bool) (collectionSuggestion, []string, bool) {
-	description := meta.Description
-	if meta.DescSource == "fallback" {
-		description = ""
+// suggestByExample combines neighbor votes with collection boundaries, exclusions, and profile role
+// redirects. It returns per-collection evidence reasons so every candidate explains itself.
+func suggestByExample(meta PageMetadata, vocab ClassificationVocab, allowed map[string]bool, nearest []neighbour, details []collectionScore) (collectionSuggestion, []string, map[string]string, bool) {
+	reasons := map[string]string{}
+	detailByName := make(map[string]collectionScore, len(details))
+	for _, d := range details {
+		detailByName[d.name] = d
+		reasons[d.name] = d.reason
 	}
-	var others []string
-	suggestion, ok := similarCollection(meta.Title, description, host, vocab.Examples, allowed)
-	general, hasGeneral := siteCollection(host, vocab.Examples, allowed)
-	if !ok {
-		suggestion, ok = general, hasGeneral
-	}
-	if meta.Kind == "profile" {
-		if role, found := roleCollection(description, vocab.Collections, allowed); found && role.collection != suggestion.collection {
-			if ok && excludesRole(suggestion.collection, role, vocab.Collections) {
-				others = append(others, suggestion.collection)
-				role.runnersUp, role.strength = suggestion.runnersUp, "fair"
-				suggestion = role
-			} else {
-				others = append(others, role.collection)
-				suggestion.note = role.reason
-			}
+	summary := summarizeNeighbours(nearest)
+	var role collectionSuggestion
+	var hasRole bool
+	if meta.Kind == "profile" && meta.DescSource != "fallback" {
+		role, hasRole = roleCollection(meta.Description, vocab.Collections, allowed)
+		if hasRole && reasons[role.collection] == "" {
+			reasons[role.collection] = role.reason
+		} else if hasRole {
+			reasons[role.collection] = role.reason + "; " + reasons[role.collection]
 		}
 	}
-	others = append(others, suggestion.runnersUp...)
-	if hasGeneral {
-		others = append(others, general.collection)
+
+	type combined struct {
+		name  string
+		score float64
+		share float64
+	}
+	var eligible []combined
+	for name, count := range summary.count {
+		if count < 2 || summary.total == 0 {
+			continue
+		}
+		share := summary.votes[name] / summary.total
+		reason := formatNeighbourReason(name, summary)
+		score := share
+		if d, ok := detailByName[name]; ok {
+			if len(d.matched) > 0 {
+				score += min(float64(d.includeScore)*0.02, 0.08)
+				reason += "; boundary matches " + strings.Join(d.matched, ", ")
+			}
+			if len(d.excluded) > 0 {
+				score -= min(float64(d.excludePenalty)*0.08, 0.35)
+				reason += "; boundary excludes " + strings.Join(d.excluded, ", ")
+			}
+		}
+		reasons[name] = reason
+		eligible = append(eligible, combined{name: name, score: score, share: share})
+	}
+	slices.SortFunc(eligible, func(a, b combined) int {
+		if math.Abs(a.score-b.score) > 1e-9 {
+			if a.score > b.score {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.name, b.name)
+	})
+
+	var suggestion collectionSuggestion
+	var others []string
+	ok := false
+	if len(eligible) > 0 && eligible[0].share >= similarMinShare && eligible[0].score > 0 {
+		var tied []string
+		for _, item := range eligible {
+			if math.Abs(item.score-eligible[0].score) <= 1e-9 {
+				tied = append(tied, item.name)
+			}
+		}
+		if len(tied) > 1 {
+			slices.Sort(tied)
+			others = append(others, tied...)
+		} else {
+			best := eligible[0]
+			suggestion = collectionSuggestion{
+				collection: best.name,
+				strength:   shareStrength(best.share),
+				reason:     reasons[best.name],
+			}
+			ok = true
+			for _, item := range eligible[1:] {
+				others = append(others, item.name)
+			}
+		}
+	} else {
+		for _, item := range eligible {
+			others = append(others, item.name)
+		}
+	}
+	if hasRole && role.collection != suggestion.collection {
+		if ok && excludesRole(suggestion.collection, role, vocab.Collections) {
+			reasons[suggestion.collection] += "; boundary sends this role to " + role.collection
+			others = append([]string{suggestion.collection}, others...)
+			role.strength = "fair"
+			suggestion = role
+			reasons[role.collection] = role.reason
+		} else {
+			others = append(others, role.collection)
+			suggestion.note = role.reason
+		}
 	}
 	var alternatives []string
 	for _, name := range others {
@@ -171,12 +248,28 @@ func suggestByExample(meta PageMetadata, host string, vocab ClassificationVocab,
 			alternatives = append(alternatives, name)
 		}
 	}
-	return suggestion, alternatives[:min(len(alternatives), 3)], ok
+	return suggestion, alternatives[:min(len(alternatives), 3)], reasons, ok
 }
 
 // ClassifyCapture deterministically selects registered tags and an existing collection.
 // It never invents or creates tags or collections, and leaves ambiguous captures for review.
-func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classification {
+func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) (result Classification) {
+	collectionReasons := map[string]string{}
+	defer func() {
+		result.CollectionSuggestions = []RankedSuggestion{}
+		if result.Collection != "" {
+			reason := collectionReasons[result.Collection]
+			if reason == "" {
+				reason = result.Evidence
+			}
+			result.CollectionSuggestions = append(result.CollectionSuggestions, RankedSuggestion{Name: result.Collection, Reason: reason})
+		}
+		for _, name := range result.Candidates {
+			if name != result.Collection {
+				result.CollectionSuggestions = append(result.CollectionSuggestions, RankedSuggestion{Name: name, Reason: collectionReasons[name]})
+			}
+		}
+	}()
 	if input.Meta.Outcome == "failed" {
 		reasons := []string{}
 		if input.Meta.Error != "" {
@@ -190,7 +283,7 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 		return result
 	}
 
-	result := Classification{Tags: []string{}}
+	result = Classification{Tags: []string{}, TagSuggestions: []RankedSuggestion{}, CollectionSuggestions: []RankedSuggestion{}}
 	tagLookup, tagPhrases := buildTagMatcher(vocab.Tags)
 	collectionSet := make(map[string]bool, len(vocab.Collections))
 	for _, c := range vocab.Collections {
@@ -226,8 +319,15 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 		urlPath = parsed.Path
 	}
 	var domainCollection string
+	var domainRulePrefix string
 	var domainBestPrefix int = -1
 	var domainConflict []string
+	domainRuleReason := func(prefix string) string {
+		if prefix != "" {
+			return "matched domain rule for " + host + " " + prefix
+		}
+		return "matched domain rule for " + host
+	}
 	for _, rule := range vocab.DomainRules {
 		if normalizeBareHost(rule.Domain) != host || !pathMatchesPrefix(urlPath, rule.PathPrefix) {
 			continue
@@ -250,6 +350,7 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 		case prefixLen > domainBestPrefix:
 			domainBestPrefix = prefixLen
 			domainCollection = rule.Collection
+			domainRulePrefix = rule.PathPrefix
 			domainConflict = nil
 		case prefixLen == domainBestPrefix && rule.Collection != domainCollection:
 			if len(domainConflict) == 0 {
@@ -285,36 +386,76 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 	// 3. Match registered tags in page metadata. Never use body text: menus and prose contain common words.
 	titleTokens := tokenizeText(strings.Join([]string{input.Meta.Title, input.Meta.OG.Title, strings.Join(input.Meta.Keywords, " ")}, " "))
 	descTokens := tokenizeText(input.Meta.Description)
-	siteTokens := tokenizeText(input.Meta.OG.SiteName + " " + urlPath)
+	if input.Meta.DescSource == "fallback" {
+		descTokens = nil
+	}
+	urlWords := meaningfulURLWords(input.Meta.URL, input.Meta.Kind)
+	siteTokens := tokenizeText(urlWords)
+	description := input.Meta.Description
+	if input.Meta.DescSource == "fallback" {
+		description = ""
+	}
+	descLabel := "page description"
 	if input.Meta.Kind != "" {
-		// A bio or caption lists interests, not what the account or post is filed for. Take tags and
-		// boundary words only from the site and, for a profile, its name.
-		site, _, _ := strings.Cut(host, ".")
-		identity := site
+		// A bio or caption lists interests, not what the account or post is filed for. Keep only the
+		// profile name and, when a bio states a role near the start, its work descriptors.
+		identity := ""
+		description = ""
+		descTokens = nil
 		if input.Meta.Kind == "profile" {
-			identity += " " + input.Meta.Title
+			identity = input.Meta.Title
+			if input.Meta.DescSource != "fallback" {
+				_, description = profileEvidence(input.Meta.Description)
+				descTokens = tokenizeText(description)
+				descLabel = "profile description"
+			}
 		}
-		titleTokens, descTokens = tokenizeText(identity), nil
+		titleTokens, siteTokens = tokenizeText(identity), nil
 	}
 	for _, entry := range tagPhrases {
 		if slices.Contains(result.Tags, entry.canonical) {
 			continue
 		}
 		short := len(entry.phrase) == 1 && len(entry.phrase[0]) <= 2
-		matched := containsTokenSequence(titleTokens, entry.phrase)
-		if !matched && !short && entry.alias == "" {
-			matched = containsTokenSequence(descTokens, entry.phrase)
+		matchedSource := ""
+		if containsTokenSequence(titleTokens, entry.phrase) {
+			matchedSource = "page title"
+		} else if !short && entry.alias == "" && containsTokenSequence(descTokens, entry.phrase) {
+			matchedSource = descLabel
 		}
-		if matched {
-			result.Tags = append(result.Tags, entry.canonical)
+		if matchedSource != "" {
+			reason := fmt.Sprintf("matched %q in %s", entry.canonical, matchedSource)
 			if entry.alias != "" {
-				result.Reasons = append(result.Reasons, "matched alias "+entry.alias+" → "+entry.canonical)
-			} else {
-				result.Reasons = append(result.Reasons, "matched tag "+entry.canonical)
+				reason = fmt.Sprintf("matched alias %q in %s", entry.alias, matchedSource)
+			}
+			result.TagSuggestions = append(result.TagSuggestions, RankedSuggestion{Name: entry.canonical, Reason: reason})
+		}
+	}
+	// A two-word phrase in a tag description can support a direct vocabulary match.
+	if len(titleTokens) > 0 || len(descTokens) > 0 {
+		text := append(slices.Clone(titleTokens), descTokens...)
+		for _, tag := range vocab.Tags {
+			if slices.Contains(result.Tags, tag.Name) {
+				continue
+			}
+			terms := tokenizeText(tag.Description)
+			for i := 0; i+1 < len(terms); i++ {
+				if len(terms[i]) >= 3 && len(terms[i+1]) >= 3 && !isStopWord(terms[i]) && !isStopWord(terms[i+1]) && containsTokenSequence(text, terms[i:i+2]) {
+					result.TagSuggestions = append(result.TagSuggestions, RankedSuggestion{Name: tag.Name, Reason: fmt.Sprintf("matched tag description %q", strings.Join(terms[i:i+2], " "))})
+					break
+				}
 			}
 		}
 	}
 	slices.Sort(result.Tags)
+	creator := input.Meta.Author
+	if creator == "" && input.Meta.Kind != "profile" && input.Meta.ProfileURL != "" {
+		if link, err := url.Parse(input.Meta.ProfileURL); err == nil {
+			_, creator = instagramPage(link.Path)
+		}
+	}
+	nearest := nearestExamples(input.Meta.Title, description, host, input.Meta.Kind, urlWords, creator, vocab.Examples, collectionSet)
+	result.TagSuggestions = rankTagSuggestions(result.TagSuggestions, result.Tags, nearest, vocab, host, input.Meta.Kind)
 
 	// 4. Select an existing collection without creating vocabulary.
 	if len(vocab.Collections) == 0 {
@@ -328,6 +469,13 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 		result.Action = "defer"
 		result.NeedsReview = true
 		result.Candidates = domainConflict
+		reason := "equal-priority domain rule for " + host
+		if domainRulePrefix != "" {
+			reason += " " + domainRulePrefix
+		}
+		for _, name := range domainConflict {
+			collectionReasons[name] = reason
+		}
 		result.Reasons = append(result.Reasons, "conflicting domain rules")
 		return result
 	}
@@ -339,13 +487,15 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 		result.Action = "file"
 		result.Collection = domainCollection
 		result.Confidence = 0.95
-		result.Evidence = "matched domain rule for " + host
+		result.Evidence = domainRuleReason(domainRulePrefix)
+		collectionReasons[domainCollection] = result.Evidence
 		result.Reasons = append(result.Reasons, result.Evidence)
 	} else if matched, ok := matchExistingCollection(input.ImportedCollection, vocab.Collections); ok {
 		result.Action = "file"
 		result.Collection = matched
 		result.Confidence = 0.85
 		result.Evidence = "matched imported collection " + matched
+		collectionReasons[matched] = result.Evidence
 		result.Reasons = append(result.Reasons, result.Evidence)
 	} else {
 		named, byName := matchCollectionHeading(input.ImportedCollection, vocab.Collections)
@@ -353,7 +503,11 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 			result.UnmappedCol = input.ImportedCollection
 			result.Reasons = append(result.Reasons, "imported collection not found: "+input.ImportedCollection)
 		}
-		suggestion, alternatives, ok := suggestByExample(input.Meta, host, vocab, collectionSet)
+		details := scoreCollectionDetails(result.Tags, vocab.Collections, titleTokens, descTokens, siteTokens)
+		suggestion, alternatives, evidenceReasons, ok := suggestByExample(input.Meta, vocab, collectionSet, nearest, details)
+		for name, reason := range evidenceReasons {
+			collectionReasons[name] = reason
+		}
 		if byName {
 			// A folder name is good evidence, but a collection can get a narrower boundary after an export.
 			if ok && suggestion.collection != named {
@@ -362,14 +516,20 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 			alternatives = slices.DeleteFunc(alternatives, func(name string) bool { return name == named })
 			suggestion = collectionSuggestion{collection: named, strength: "fair",
 				reason: "the imported folder “" + strings.TrimSpace(input.ImportedCollection) + "” is the name of " + named}
+			collectionReasons[named] = suggestion.reason
 			ok = true
 		}
 		if !ok {
-			col, candidates, reason := scoreCollections(result.Tags, vocab.Collections, titleTokens, descTokens, siteTokens)
+			col, candidates, reason := rankBoundaryCollections(details)
 			if col == "" {
 				result.Action = "defer"
 				result.NeedsReview = true
 				result.Candidates = candidates
+				for _, name := range alternatives {
+					if !slices.Contains(result.Candidates, name) {
+						result.Candidates = append(result.Candidates, name)
+					}
+				}
 				result.Reasons = append(result.Reasons, reason)
 				return result
 			}
@@ -387,12 +547,16 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) Classificat
 				return result
 			}
 			suggestion = collectionSuggestion{collection: col, strength: "weak", reason: reason}
+			if collectionReasons[col] == "" {
+				collectionReasons[col] = reason
+			}
 		}
 		result.Action = "file"
 		result.Collection = suggestion.collection
 		result.Strength = suggestion.strength
 		result.Confidence = inferredConfidence[suggestion.strength]
 		result.Evidence = suggestion.reason
+		collectionReasons[suggestion.collection] = suggestion.reason
 		result.Reasons = append(result.Reasons, suggestion.reason)
 		if suggestion.note != "" {
 			result.Reasons = append(result.Reasons, suggestion.note)
@@ -558,7 +722,17 @@ func matchCollectionHeading(hint string, collections []CollectionBoundary) (stri
 
 func isUnsortedHint(hint string) bool { return strings.EqualFold(strings.TrimSpace(hint), "unsorted") }
 
-func scoreCollections(matchedTags []string, collections []CollectionBoundary, titleTokens, descTokens, siteTokens []string) (collection string, candidates []string, reason string) {
+type collectionScore struct {
+	name           string
+	score          int
+	includeScore   int
+	excludePenalty int
+	matched        []string
+	excluded       []string
+	reason         string
+}
+
+func scoreCollectionDetails(matchedTags []string, collections []CollectionBoundary, titleTokens, descTokens, siteTokens []string) []collectionScore {
 	docWeights := map[string]int{}
 	addDoc := func(tokens []string, weight int) {
 		for _, tok := range tokens {
@@ -571,30 +745,29 @@ func scoreCollections(matchedTags []string, collections []CollectionBoundary, ti
 	addDoc(descTokens, 2)
 	addDoc(tokenizeText(strings.Join(matchedTags, " ")), 2)
 	addDoc(siteTokens, 1)
-
 	if len(docWeights) == 0 {
-		return "", nil, "insufficient text to match a collection boundary"
+		return nil
 	}
 
-	type scored struct {
-		name  string
-		score int
-	}
-	scores := make([]scored, 0, len(collections))
+	details := make([]collectionScore, 0, len(collections))
 	for _, c := range collections {
 		if isUnsortedHint(c.Name) {
 			continue
 		}
 		includeText, excludeText := splitBoundaryExclusions(c.Boundary)
-		score := 0
+		d := collectionScore{name: c.Name}
 
 		// Leaf collection name terms carry strong signal.
 		leaf := path.Base(c.Name)
 		leafMatched := false
 		for _, tok := range uniqueMeaningfulTerms(leaf) {
 			if w := docWeights[tok]; w > 0 {
-				score += w + 2
+				d.score += w + 2
+				d.includeScore += w + 2
 				leafMatched = true
+				if len(d.matched) < 3 && !slices.Contains(d.matched, tok) {
+					d.matched = append(d.matched, tok)
+				}
 			}
 		}
 
@@ -602,8 +775,12 @@ func scoreCollections(matchedTags []string, collections []CollectionBoundary, ti
 		boundaryMatched := false
 		for _, tok := range uniqueMeaningfulTerms(includeText) {
 			if w := docWeights[tok]; w > 0 {
-				score += w
+				d.score += w
+				d.includeScore += w
 				boundaryMatched = true
+				if len(d.matched) < 3 && !slices.Contains(d.matched, tok) {
+					d.matched = append(d.matched, tok)
+				}
 			}
 		}
 
@@ -612,7 +789,8 @@ func scoreCollections(matchedTags []string, collections []CollectionBoundary, ti
 			parent := path.Dir(c.Name)
 			for _, tok := range uniqueMeaningfulTerms(parent) {
 				if docWeights[tok] > 0 {
-					score++
+					d.score++
+					d.includeScore++
 				}
 			}
 		}
@@ -620,18 +798,41 @@ func scoreCollections(matchedTags []string, collections []CollectionBoundary, ti
 		// Explicit "Not:" exclusions penalize false matches into neighboring collections.
 		for _, tok := range uniqueMeaningfulTerms(stripParentheticalPaths(excludeText)) {
 			if w := docWeights[tok]; w >= 2 {
-				score -= w + 1
+				d.score -= w + 1
+				d.excludePenalty += w + 1
+				if len(d.excluded) < 3 && !slices.Contains(d.excluded, tok) {
+					d.excluded = append(d.excluded, tok)
+				}
 			}
 		}
 
-		if score > 0 {
-			scores = append(scores, scored{name: c.Name, score: score})
+		if len(d.matched) > 0 {
+			d.reason = fmt.Sprintf("matched boundary words %s in %s", strings.Join(d.matched, ", "), c.Name)
+			if len(d.excluded) > 0 {
+				d.reason += fmt.Sprintf("; boundary excludes %s", strings.Join(d.excluded, ", "))
+			}
+		}
+		if d.score > 0 || len(d.excluded) > 0 {
+			details = append(details, d)
+		}
+	}
+	return details
+}
+
+func rankBoundaryCollections(details []collectionScore) (collection string, candidates []string, reason string) {
+	if len(details) == 0 {
+		return "", nil, "insufficient text or no collection boundary matched; left for human review"
+	}
+	var scores []collectionScore
+	for _, d := range details {
+		if d.score > 0 {
+			scores = append(scores, d)
 		}
 	}
 	if len(scores) == 0 {
 		return "", nil, "no collection boundary matched; left for human review"
 	}
-	slices.SortFunc(scores, func(a, b scored) int {
+	slices.SortFunc(scores, func(a, b collectionScore) int {
 		if a.score != b.score {
 			return b.score - a.score
 		}
@@ -657,7 +858,7 @@ func scoreCollections(matchedTags []string, collections []CollectionBoundary, ti
 	}
 	// Shared words suggest a collection but do not prove it. Measured against a real library, the best
 	// match was right only about half the time.
-	return best.name, nil, "suggested by words shared with the boundary of " + best.name
+	return best.name, nil, "suggested by words shared with the boundary of " + best.name + " (" + strings.Join(best.matched, ", ") + ")"
 }
 
 func splitBoundaryExclusions(boundary string) (include, exclude string) {

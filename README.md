@@ -195,7 +195,7 @@ Create a proposed tag with **Manage tags** before you accept it. Create a new co
 
 ## Everyday controls
 
-Select **Open** to view a saved page in your browser. When you file an inbox bookmark, Whiskers suggests a collection from your filed bookmarks. In a managed companion session, **Undo** reverses the latest change. If the vault is a Git repository, the sidebar shows uncommitted files and unpushed commits. See [undo](docs/capture.md#undo-a-change) and [editing your own vault](docs/capture.md#edit-your-own-vault-from-the-installed-app).
+Select **Open** to view a saved page in your browser. When you file an inbox bookmark, Whiskers suggests collections and up to five registered tags from the saved title, address, and similar reviewed bookmarks, without fetching the page. Each suggestion shows its evidence. Inferred tags stay separate from **Selected tags** until you add them. **Move bookmark** does not show inbox suggestions. In a managed companion session, **Undo** reverses the latest change. If the vault is a Git repository, the sidebar shows uncommitted files and unpushed commits. See [undo](docs/capture.md#undo-a-change) and [editing your own vault](docs/capture.md#edit-your-own-vault-from-the-installed-app).
 
 ## Enrich inbox bookmarks
 
@@ -203,7 +203,7 @@ In a managed companion session, open **Enrich inbox…** to preview deterministi
 
 Whiskers extracts `<title>`, `<meta name="description">`, Open Graph fields, JSON-LD author and publication metadata, and `<link rel="canonical">` hints. It keeps the saved URL unchanged and falls back to the capture title when a page is sparse or blocked. It removes platform text from titles and descriptions, such as follower counts, site names, and email addresses. For a home page, it keeps the name of the site and removes the slogan. It marks Instagram profiles, posts, and reels, and shows the creator profile of a post without changing the saved URL.
 
-To classify a page, Whiskers applies registered tag aliases from `tags.yaml` and optional exact-host rules from `domain_rules.yaml`. It then learns from your filed bookmarks: the most similar ones, and the collection that already holds most of a site's bookmarks. The preview says why it suggests a collection, how strong the evidence is, and which other collections are possible. A bio or caption does not add tags, because it lists interests.
+To classify a page, Whiskers applies registered tag aliases and descriptions from `tags.yaml`, optional exact-host rules from `domain_rules.yaml`, and similarity to your reviewed bookmarks across sites. Host popularity alone never suggests a collection or a topical tag. Both **File inbox bookmark** and **Enrich inbox…** show **Suggested** collections above **All collections** with the reason for each selected collection, and show up to five ranked **Suggested tags** separately from **Selected tags**. Inferred tags are never added without your approval. The preview says why it suggests a collection, how strong the evidence is, and which other collections are possible. For a profile bio, only a role near the start and its work descriptors are used. Post captions and unrelated hobbies do not add tags.
 
 If an imported folder has the same name as the heading of a collection README, Whiskers suggests that collection. It leaves out an imported tag that names another site, such as `imdb`, when most bookmarks with that tag are on that site. On a home page, it changes an imported tag such as `creators` to `creator-platform` if you have that tag.
 
