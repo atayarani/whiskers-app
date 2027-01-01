@@ -307,7 +307,7 @@ func filedExamples(data Snapshot, tags []TagEntry) []FiledExample {
 			desc = ""
 		}
 		if kind == "profile" {
-			_, desc = profileEvidence(desc)
+			desc = withoutInterests(desc)
 		} else if kind == "post" || kind == "reel" {
 			desc = ""
 		}
@@ -390,6 +390,23 @@ var profileRoles = []string{"actor", "actress", "author", "chef", "comedian", "d
 
 var profileClauseSplit = regexp.MustCompile(`[·•|\n;,.]+`)
 var profileInterestCut = regexp.MustCompile(`(?i)\b(?:who|loves?|likes?|enjoys?|passionate|obsessed|enthusiast|addict|fan of|hobb(?:y|ies)|based in|living in|lives in|located|dm\b|bookings?|collabs?|contact|follow|watch(?:ing)?|weekends?)\b`)
+
+var bioSentenceSplit = regexp.MustCompile(`[·•|\n;.]+`)
+
+// withoutInterests removes what a bio says after a phrase such as "loves" or "based in", up to the end
+// of that sentence. The rest can show which filed profiles are similar, but a hobby cannot.
+func withoutInterests(bio string) string {
+	var kept []string
+	for _, sentence := range bioSentenceSplit.Split(bio, -1) {
+		if cut := profileInterestCut.FindStringIndex(sentence); cut != nil {
+			sentence = sentence[:cut[0]]
+		}
+		if sentence = strings.TrimSpace(sentence); sentence != "" {
+			kept = append(kept, sentence)
+		}
+	}
+	return strings.Join(kept, " · ")
+}
 
 // profileEvidence returns the stated role and work descriptors from a profile bio. If no role
 // appears near the start of the bio, it returns empty strings so hobbies never steer suggestions.
@@ -584,6 +601,7 @@ func rankTagSuggestions(direct []RankedSuggestion, selected []string, nearest []
 			Reason: fmt.Sprintf("%d of %d similar bookmarks use this tag (%d%% of vault)", count, uniqueNeighbors, int(math.Round(frequency*100))),
 		}, lift}
 	}
+	siteTag := ownSiteTag(selected, vocab, hostLabel)
 	var ordered []ranked
 	for _, item := range results {
 		ordered = append(ordered, item)
@@ -598,8 +616,44 @@ func rankTagSuggestions(direct []RankedSuggestion, selected []string, nearest []
 		return strings.Compare(a.suggestion.Name, b.suggestion.Name)
 	})
 	out := []RankedSuggestion{}
-	for _, item := range ordered[:min(5, len(ordered))] {
+	limit := maxTagSuggestions
+	if siteTag.Name != "" {
+		limit--
+	}
+	for _, item := range ordered[:min(limit, len(ordered))] {
 		out = append(out, item.suggestion)
 	}
+	if siteTag.Name != "" {
+		out = append(out, siteTag) // last, because the topic says more than the site
+	}
 	return out
+}
+
+const maxTagSuggestions = 5
+
+// ownSiteTag finds the tag that names the site of this page, such as "imdb" on imdb.com. It is a fact
+// about the page and not a guess about its topic. It counts only if most bookmarks from the site use it.
+func ownSiteTag(selected []string, vocab ClassificationVocab, site string) RankedSuggestion {
+	best, bestUsed, total := "", 0, 0
+	used := map[string]int{}
+	for _, example := range vocab.Examples {
+		if site == "" || siteLabel(example.Host) != site {
+			continue
+		}
+		total++
+		for _, tag := range example.Tags {
+			if vocab.SiteTags[tag] == site {
+				used[tag]++
+			}
+		}
+	}
+	for tag, n := range used {
+		if n > bestUsed || n == bestUsed && tag < best {
+			best, bestUsed = tag, n
+		}
+	}
+	if best == "" || 2*bestUsed < total || slices.Contains(selected, best) {
+		return RankedSuggestion{}
+	}
+	return RankedSuggestion{Name: best, Reason: fmt.Sprintf("names this site; %d of your %d bookmarks from it use this tag", bestUsed, total)}
 }

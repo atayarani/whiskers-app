@@ -216,6 +216,71 @@ func TestSuggestionsRespectKindAndFallback(t *testing.T) {
 	}
 }
 
+// Most bios do not state a known role, but they still show which filed profiles are similar.
+func TestBioFindsSimilarProfilesWithoutItsInterests(t *testing.T) {
+	vocab := ClassificationVocab{
+		Tags:        []TagEntry{{Name: "ceramics"}, {Name: "recipes"}},
+		Collections: []CollectionBoundary{{Name: "craft/studios"}, {Name: "food/cooks"}, {Name: "social/profiles"}},
+	}
+	add := func(collection, bio, tag string, n int) {
+		for i := range n {
+			vocab.Examples = append(vocab.Examples, FiledExample{
+				Title: fmt.Sprintf("Account %s %d", collection, i), Description: bio, Host: "instagram.com", Collection: collection, Kind: "profile", Tags: []string{tag},
+			})
+		}
+	}
+	add("craft/studios", "Stoneware studio and kiln workshops", "ceramics", 3)
+	add("food/cooks", "Cooking and baking every day", "recipes", 3)
+	add("social/profiles", "Updates from town", "", 20)
+	classify := func(bio string) Classification {
+		return ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: "https://www.instagram.com/sam/", Title: "Sam", Kind: "profile", Description: bio, Outcome: "complete"}}, vocab)
+	}
+	got := classify("Stoneware from a small kiln. Loves cooking, baking")
+	if got.Collection != "craft/studios" || !got.NeedsReview || slices.Contains(got.Candidates, "food/cooks") {
+		t.Errorf("the bio did not find similar profiles: %+v", got)
+	}
+	for _, bio := range []string{"Loves cooking and baking", "Hello · I enjoy travel, cooking, baking", "Fan of cooking"} {
+		if got := classify(bio); got.Collection != "" || len(got.Candidates) != 0 || len(got.TagSuggestions) != 0 {
+			t.Errorf("%q: a hobby alone made a suggestion: %+v", bio, got)
+		}
+	}
+}
+
+func TestTagOfTheSiteIsOfferedButNotSelected(t *testing.T) {
+	vocab := ClassificationVocab{
+		Tags:        []TagEntry{{Name: "instagram"}, {Name: "imdb"}},
+		Collections: []CollectionBoundary{{Name: "social/profiles"}},
+		SiteTags:    map[string]string{"instagram": "instagram", "imdb": "imdb"},
+	}
+	add := func(host string, n int, tags ...string) {
+		for i := range n {
+			vocab.Examples = append(vocab.Examples, FiledExample{Title: fmt.Sprintf("%s %d", host, i), Host: host, Collection: "social/profiles", Tags: tags})
+		}
+	}
+	add("instagram.com", 4, "instagram")
+	add("instagram.com", 1)
+	add("imdb.com", 2, "imdb")
+	add("imdb.com", 5)
+	classify := func(url string, imported ...string) Classification {
+		return ClassifyCapture(ClassifyInput{Meta: PageMetadata{URL: url, Title: "Sam", Outcome: "complete"}, ImportedTags: imported}, vocab)
+	}
+	got := classify("https://www.instagram.com/sam/")
+	if len(got.Tags) != 0 || len(got.TagSuggestions) != 1 || got.TagSuggestions[0].Name != "instagram" || !strings.Contains(got.TagSuggestions[0].Reason, "4 of your 5") {
+		t.Errorf("the site tag must be offered with its evidence, and not selected: %+v", got)
+	}
+	if got.Collection != "" || len(got.Candidates) != 0 {
+		t.Errorf("the site alone suggested a collection: %+v", got)
+	}
+	if got := classify("https://www.instagram.com/sam/", "instagram"); !slices.Equal(got.Tags, []string{"instagram"}) || len(got.TagSuggestions) != 0 {
+		t.Errorf("a selected tag was offered again: %+v", got)
+	}
+	for _, url := range []string{"https://example.test/sam", "https://www.imdb.com/name/1"} { // another site, and a tag that few of the site's bookmarks use
+		if got := classify(url); len(got.TagSuggestions) != 0 {
+			t.Errorf("%s: %+v", url, got.TagSuggestions)
+		}
+	}
+}
+
 func TestAcceptanceCases(t *testing.T) {
 	t.Run("photographer profile matches across sites and explains alternatives", func(t *testing.T) {
 		vocab := ClassificationVocab{
@@ -281,10 +346,12 @@ func TestAcceptanceCases(t *testing.T) {
 				t.Fatalf("missing tag suggestion %q in %+v", want, got.TagSuggestions)
 			}
 		}
-		for _, bad := range []string{"instagram", "curated"} {
-			if slices.ContainsFunc(got.TagSuggestions, func(s RankedSuggestion) bool { return s.Name == bad }) {
-				t.Fatalf("generic tag %q leaked into %+v", bad, got.TagSuggestions)
-			}
+		if slices.ContainsFunc(got.TagSuggestions, func(s RankedSuggestion) bool { return s.Name == "curated" }) {
+			t.Fatalf("a generic tag leaked into %+v", got.TagSuggestions)
+		}
+		// The tag of the site is offered, but every topic ranks above it.
+		if last := got.TagSuggestions[len(got.TagSuggestions)-1]; last.Name != "instagram" {
+			t.Fatalf("the site tag is not last: %+v", got.TagSuggestions)
 		}
 		if len(got.CollectionSuggestions) < 2 {
 			t.Fatalf("expected winner/candidates with reasons, got %+v", got.CollectionSuggestions)

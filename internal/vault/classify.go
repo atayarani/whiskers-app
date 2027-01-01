@@ -397,16 +397,18 @@ func ClassifyCapture(input ClassifyInput, vocab ClassificationVocab) (result Cla
 	}
 	descLabel := "page description"
 	if input.Meta.Kind != "" {
-		// A bio or caption lists interests, not what the account or post is filed for. Keep only the
-		// profile name and, when a bio states a role near the start, its work descriptors.
+		// A bio or caption lists interests, not what the account or post is filed for. Match words only
+		// in the profile name and, when a bio states a role near the start, its work descriptors. The
+		// rest of the bio, without its interests, only finds similar profiles.
 		identity := ""
 		description = ""
 		descTokens = nil
 		if input.Meta.Kind == "profile" {
 			identity = input.Meta.Title
 			if input.Meta.DescSource != "fallback" {
-				_, description = profileEvidence(input.Meta.Description)
-				descTokens = tokenizeText(description)
+				_, work := profileEvidence(input.Meta.Description)
+				descTokens = tokenizeText(work)
+				description = withoutInterests(input.Meta.Description)
 				descLabel = "profile description"
 			}
 		}
